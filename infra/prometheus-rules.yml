@@ -1,0 +1,38 @@
+groups:
+  - name: routebridge
+    rules:
+      - alert: RouteBridgeMonitoringUnavailable
+        expr: up{job="routebridge"} == 0 or routebridge_ops_snapshot_age_seconds{job="routebridge"} > 90
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: Verifică accesul colectorului și conexiunea RouteBridge la PostgreSQL.
+      - alert: RouteBridgeQueueDelayed
+        expr: routebridge_jobs_oldest_ready_seconds{job="routebridge"} > 300 or routebridge_jobs_expired_leases{job="routebridge"} > 0
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: Verifică lucrătorul și jurnalul joburilor pentru tipul {{ $labels.kind }}.
+      - alert: RouteBridgeCrmDataStale
+        expr: routebridge_crm_sources{job="routebridge",state=~"STALE|REAUTH_REQUIRED|PERMISSION_LOST|SUBSCRIPTION_EXPIRED"} > 0
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: Verifică ultima sincronizare și accesul sursei în ecranul Conexiuni.
+      - alert: RouteBridgeCrmFirstSyncPending
+        expr: routebridge_crm_sources{job="routebridge",state="AWAITING_SYNC"} > 0
+        for: 20m
+        labels:
+          severity: warning
+        annotations:
+          summary: Verifică maparea activă și rezultatul primei sincronizări.
+      - alert: RouteBridgeCrmWriteDelayed
+        expr: routebridge_crm_oldest_pending_write_seconds{job="routebridge"} > 1200
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: Verifică scrierile CRM restante în jurnal înainte de reluare.

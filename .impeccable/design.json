@@ -1,0 +1,616 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-03T22:19:58.181Z",
+  "title": "Design System: RouteBridge",
+  "extensions": {
+    "colorMeta": {
+      "primary": {
+        "role": "primary",
+        "displayName": "Cobalt de acțiune",
+        "tonalRamp": [
+          "oklch(15% 0.0320 265.9)",
+          "oklch(25% 0.0540 265.9)",
+          "oklch(35% 0.0800 265.9)",
+          "oklch(46% 0.1080 265.9)",
+          "oklch(57% 0.1350 265.9)",
+          "oklch(69% 0.1100 265.9)",
+          "oklch(82% 0.0640 265.9)",
+          "oklch(95% 0.0250 265.9)"
+        ]
+      },
+      "action-hover": {
+        "role": "primary",
+        "displayName": "Cobalt la trecerea cursorului",
+        "tonalRamp": [
+          "oklch(15% 0.0320 265.7)",
+          "oklch(25% 0.0540 265.7)",
+          "oklch(35% 0.0800 265.7)",
+          "oklch(46% 0.1080 265.7)",
+          "oklch(57% 0.1350 265.7)",
+          "oklch(69% 0.1100 265.7)",
+          "oklch(82% 0.0640 265.7)",
+          "oklch(95% 0.0250 265.7)"
+        ]
+      },
+      "action-press": {
+        "role": "primary",
+        "displayName": "Cobalt la apăsare",
+        "tonalRamp": [
+          "oklch(15% 0.0320 265.9)",
+          "oklch(25% 0.0540 265.9)",
+          "oklch(35% 0.0800 265.9)",
+          "oklch(46% 0.1080 265.9)",
+          "oklch(57% 0.1350 265.9)",
+          "oklch(69% 0.1100 265.9)",
+          "oklch(82% 0.0640 265.9)",
+          "oklch(95% 0.0250 265.9)"
+        ]
+      },
+      "action-soft": {
+        "role": "primary",
+        "displayName": "Cobalt pal pentru selecție",
+        "tonalRamp": [
+          "oklch(15% 0.0076 270.3)",
+          "oklch(25% 0.0117 270.3)",
+          "oklch(35% 0.0162 270.3)",
+          "oklch(46% 0.0207 270.3)",
+          "oklch(57% 0.0238 270.3)",
+          "oklch(69% 0.0181 270.3)",
+          "oklch(82% 0.0102 270.3)",
+          "oklch(95% 0.0040 270.3)"
+        ]
+      },
+      "focus": {
+        "role": "primary",
+        "displayName": "Cobalt pentru focalizare",
+        "tonalRamp": [
+          "oklch(15% 0.0320 266.6)",
+          "oklch(25% 0.0540 266.6)",
+          "oklch(35% 0.0800 266.6)",
+          "oklch(46% 0.1080 266.6)",
+          "oklch(57% 0.1350 266.6)",
+          "oklch(69% 0.1100 266.6)",
+          "oklch(82% 0.0640 266.6)",
+          "oklch(95% 0.0250 266.6)"
+        ]
+      },
+      "masthead": {
+        "role": "secondary",
+        "displayName": "Bleumarin de antet",
+        "tonalRamp": [
+          "oklch(15% 0.0172 259.7)",
+          "oklch(25% 0.0263 259.7)",
+          "oklch(35% 0.0365 259.7)",
+          "oklch(46% 0.0467 259.7)",
+          "oklch(57% 0.0537 259.7)",
+          "oklch(69% 0.0408 259.7)",
+          "oklch(82% 0.0231 259.7)",
+          "oklch(95% 0.0091 259.7)"
+        ]
+      },
+      "masthead-line": {
+        "role": "secondary",
+        "displayName": "Separator de antet",
+        "tonalRamp": [
+          "oklch(15% 0.0162 260.6)",
+          "oklch(25% 0.0249 260.6)",
+          "oklch(35% 0.0345 260.6)",
+          "oklch(46% 0.0442 260.6)",
+          "oklch(57% 0.0508 260.6)",
+          "oklch(69% 0.0386 260.6)",
+          "oklch(82% 0.0218 260.6)",
+          "oklch(95% 0.0086 260.6)"
+        ]
+      },
+      "positive": {
+        "role": "tertiary",
+        "displayName": "Verde de confirmare",
+        "tonalRamp": [
+          "oklch(15% 0.0247 168.8)",
+          "oklch(25% 0.0378 168.8)",
+          "oklch(35% 0.0525 168.8)",
+          "oklch(46% 0.0672 168.8)",
+          "oklch(57% 0.0772 168.8)",
+          "oklch(69% 0.0587 168.8)",
+          "oklch(82% 0.0332 168.8)",
+          "oklch(95% 0.0131 168.8)"
+        ]
+      },
+      "positive-soft": {
+        "role": "tertiary",
+        "displayName": "Fundal verde pentru confirmare",
+        "tonalRamp": [
+          "oklch(15% 0.0053 162.7)",
+          "oklch(25% 0.0081 162.7)",
+          "oklch(35% 0.0113 162.7)",
+          "oklch(46% 0.0144 162.7)",
+          "oklch(57% 0.0166 162.7)",
+          "oklch(69% 0.0126 162.7)",
+          "oklch(82% 0.0071 162.7)",
+          "oklch(95% 0.0028 162.7)"
+        ]
+      },
+      "warning": {
+        "role": "tertiary",
+        "displayName": "Chihlimbar de atenționare",
+        "tonalRamp": [
+          "oklch(15% 0.0300 61.8)",
+          "oklch(25% 0.0459 61.8)",
+          "oklch(35% 0.0637 61.8)",
+          "oklch(46% 0.0815 61.8)",
+          "oklch(57% 0.0936 61.8)",
+          "oklch(69% 0.0712 61.8)",
+          "oklch(82% 0.0403 61.8)",
+          "oklch(95% 0.0159 61.8)"
+        ]
+      },
+      "warning-soft": {
+        "role": "tertiary",
+        "displayName": "Fundal chihlimbar pentru verificare",
+        "tonalRamp": [
+          "oklch(15% 0.0112 81.3)",
+          "oklch(25% 0.0171 81.3)",
+          "oklch(35% 0.0238 81.3)",
+          "oklch(46% 0.0304 81.3)",
+          "oklch(57% 0.0349 81.3)",
+          "oklch(69% 0.0266 81.3)",
+          "oklch(82% 0.0150 81.3)",
+          "oklch(95% 0.0059 81.3)"
+        ]
+      },
+      "negative": {
+        "role": "tertiary",
+        "displayName": "Vișiniu de eroare",
+        "tonalRamp": [
+          "oklch(15% 0.0320 11.4)",
+          "oklch(25% 0.0540 11.4)",
+          "oklch(35% 0.0800 11.4)",
+          "oklch(46% 0.1080 11.4)",
+          "oklch(57% 0.1350 11.4)",
+          "oklch(69% 0.1030 11.4)",
+          "oklch(82% 0.0583 11.4)",
+          "oklch(95% 0.0231 11.4)"
+        ]
+      },
+      "negative-soft": {
+        "role": "tertiary",
+        "displayName": "Fundal vișiniu pentru eroare",
+        "tonalRamp": [
+          "oklch(15% 0.0064 354.0)",
+          "oklch(25% 0.0098 354.0)",
+          "oklch(35% 0.0136 354.0)",
+          "oklch(46% 0.0174 354.0)",
+          "oklch(57% 0.0200 354.0)",
+          "oklch(69% 0.0152 354.0)",
+          "oklch(82% 0.0086 354.0)",
+          "oklch(95% 0.0034 354.0)"
+        ]
+      },
+      "route-1": {
+        "role": "tertiary",
+        "displayName": "Cobalt de traseu",
+        "tonalRamp": [
+          "oklch(15% 0.0320 266.4)",
+          "oklch(25% 0.0540 266.4)",
+          "oklch(35% 0.0800 266.4)",
+          "oklch(46% 0.1080 266.4)",
+          "oklch(57% 0.1350 266.4)",
+          "oklch(69% 0.1100 266.4)",
+          "oklch(82% 0.0640 266.4)",
+          "oklch(95% 0.0250 266.4)"
+        ]
+      },
+      "route-2": {
+        "role": "tertiary",
+        "displayName": "Turcoaz de traseu",
+        "tonalRamp": [
+          "oklch(15% 0.0290 209.9)",
+          "oklch(25% 0.0444 209.9)",
+          "oklch(35% 0.0616 209.9)",
+          "oklch(46% 0.0789 209.9)",
+          "oklch(57% 0.0907 209.9)",
+          "oklch(69% 0.0689 209.9)",
+          "oklch(82% 0.0390 209.9)",
+          "oklch(95% 0.0154 209.9)"
+        ]
+      },
+      "route-3": {
+        "role": "tertiary",
+        "displayName": "Zmeuriu de traseu",
+        "tonalRamp": [
+          "oklch(15% 0.0320 350.5)",
+          "oklch(25% 0.0540 350.5)",
+          "oklch(35% 0.0800 350.5)",
+          "oklch(46% 0.1080 350.5)",
+          "oklch(57% 0.1350 350.5)",
+          "oklch(69% 0.1053 350.5)",
+          "oklch(82% 0.0596 350.5)",
+          "oklch(95% 0.0236 350.5)"
+        ]
+      },
+      "route-4": {
+        "role": "tertiary",
+        "displayName": "Ocru de traseu",
+        "tonalRamp": [
+          "oklch(15% 0.0320 68.7)",
+          "oklch(25% 0.0525 68.7)",
+          "oklch(35% 0.0729 68.7)",
+          "oklch(46% 0.0932 68.7)",
+          "oklch(57% 0.1071 68.7)",
+          "oklch(69% 0.0814 68.7)",
+          "oklch(82% 0.0461 68.7)",
+          "oklch(95% 0.0182 68.7)"
+        ]
+      },
+      "route-5": {
+        "role": "tertiary",
+        "displayName": "Violet de traseu",
+        "tonalRamp": [
+          "oklch(15% 0.0320 288.7)",
+          "oklch(25% 0.0540 288.7)",
+          "oklch(35% 0.0800 288.7)",
+          "oklch(46% 0.1080 288.7)",
+          "oklch(57% 0.1271 288.7)",
+          "oklch(69% 0.0966 288.7)",
+          "oklch(82% 0.0546 288.7)",
+          "oklch(95% 0.0216 288.7)"
+        ]
+      },
+      "route-6": {
+        "role": "tertiary",
+        "displayName": "Verde de traseu",
+        "tonalRamp": [
+          "oklch(15% 0.0279 161.8)",
+          "oklch(25% 0.0428 161.8)",
+          "oklch(35% 0.0594 161.8)",
+          "oklch(46% 0.0760 161.8)",
+          "oklch(57% 0.0873 161.8)",
+          "oklch(69% 0.0663 161.8)",
+          "oklch(82% 0.0375 161.8)",
+          "oklch(95% 0.0148 161.8)"
+        ]
+      },
+      "legend-water": {
+        "role": "tertiary",
+        "displayName": "Albastru pentru apă",
+        "tonalRamp": [
+          "oklch(15% 0.0129 248.3)",
+          "oklch(25% 0.0197 248.3)",
+          "oklch(35% 0.0273 248.3)",
+          "oklch(46% 0.0350 248.3)",
+          "oklch(57% 0.0402 248.3)",
+          "oklch(69% 0.0305 248.3)",
+          "oklch(82% 0.0173 248.3)",
+          "oklch(95% 0.0068 248.3)"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Cerneală bleumarin",
+        "tonalRamp": [
+          "oklch(15% 0.0145 260.5)",
+          "oklch(25% 0.0223 260.5)",
+          "oklch(35% 0.0309 260.5)",
+          "oklch(46% 0.0395 260.5)",
+          "oklch(57% 0.0454 260.5)",
+          "oklch(69% 0.0345 260.5)",
+          "oklch(82% 0.0195 260.5)",
+          "oklch(95% 0.0077 260.5)"
+        ]
+      },
+      "ink-inverse": {
+        "role": "neutral",
+        "displayName": "Text de antet",
+        "tonalRamp": [
+          "oklch(15% 0.0032 267.4)",
+          "oklch(25% 0.0048 267.4)",
+          "oklch(35% 0.0067 267.4)",
+          "oklch(46% 0.0086 267.4)",
+          "oklch(57% 0.0099 267.4)",
+          "oklch(69% 0.0075 267.4)",
+          "oklch(82% 0.0042 267.4)",
+          "oklch(95% 0.0017 267.4)"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Text secundar",
+        "tonalRamp": [
+          "oklch(15% 0.0143 259.2)",
+          "oklch(25% 0.0220 259.2)",
+          "oklch(35% 0.0305 259.2)",
+          "oklch(46% 0.0390 259.2)",
+          "oklch(57% 0.0448 259.2)",
+          "oklch(69% 0.0341 259.2)",
+          "oklch(82% 0.0193 259.2)",
+          "oklch(95% 0.0076 259.2)"
+        ]
+      },
+      "quiet": {
+        "role": "neutral",
+        "displayName": "Text orientativ",
+        "tonalRamp": [
+          "oklch(15% 0.0129 258.8)",
+          "oklch(25% 0.0197 258.8)",
+          "oklch(35% 0.0273 258.8)",
+          "oklch(46% 0.0349 258.8)",
+          "oklch(57% 0.0402 258.8)",
+          "oklch(69% 0.0305 258.8)",
+          "oklch(82% 0.0173 258.8)",
+          "oklch(95% 0.0068 258.8)"
+        ]
+      },
+      "canvas": {
+        "role": "neutral",
+        "displayName": "Fundal albastru-gri",
+        "tonalRamp": [
+          "oklch(15% 0.0028 264.5)",
+          "oklch(25% 0.0042 264.5)",
+          "oklch(35% 0.0059 264.5)",
+          "oklch(46% 0.0075 264.5)",
+          "oklch(57% 0.0086 264.5)",
+          "oklch(69% 0.0066 264.5)",
+          "oklch(82% 0.0037 264.5)",
+          "oklch(95% 0.0015 264.5)"
+        ]
+      },
+      "rail": {
+        "role": "neutral",
+        "displayName": "Fundal de navigare",
+        "tonalRamp": [
+          "oklch(15% 0.0022 268.5)",
+          "oklch(25% 0.0034 268.5)",
+          "oklch(35% 0.0047 268.5)",
+          "oklch(46% 0.0061 268.5)",
+          "oklch(57% 0.0070 268.5)",
+          "oklch(69% 0.0053 268.5)",
+          "oklch(82% 0.0030 268.5)",
+          "oklch(95% 0.0012 268.5)"
+        ]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Suprafață albă",
+        "tonalRamp": [
+          "oklch(15% 0.0000 0)",
+          "oklch(25% 0.0000 0)",
+          "oklch(35% 0.0000 0)",
+          "oklch(46% 0.0000 0)",
+          "oklch(57% 0.0000 0)",
+          "oklch(69% 0.0000 0)",
+          "oklch(82% 0.0000 0)",
+          "oklch(95% 0.0000 0)"
+        ]
+      },
+      "soft": {
+        "role": "neutral",
+        "displayName": "Suprafață albastru-gri deschis",
+        "tonalRamp": [
+          "oklch(15% 0.0042 262.4)",
+          "oklch(25% 0.0065 262.4)",
+          "oklch(35% 0.0090 262.4)",
+          "oklch(46% 0.0115 262.4)",
+          "oklch(57% 0.0132 262.4)",
+          "oklch(69% 0.0100 262.4)",
+          "oklch(82% 0.0057 262.4)",
+          "oklch(95% 0.0022 262.4)"
+        ]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Separator",
+        "tonalRamp": [
+          "oklch(15% 0.0069 259.2)",
+          "oklch(25% 0.0105 259.2)",
+          "oklch(35% 0.0146 259.2)",
+          "oklch(46% 0.0187 259.2)",
+          "oklch(57% 0.0215 259.2)",
+          "oklch(69% 0.0163 259.2)",
+          "oklch(82% 0.0092 259.2)",
+          "oklch(95% 0.0037 259.2)"
+        ]
+      },
+      "line-strong": {
+        "role": "neutral",
+        "displayName": "Contur de câmp",
+        "tonalRamp": [
+          "oklch(15% 0.0122 259.8)",
+          "oklch(25% 0.0186 259.8)",
+          "oklch(35% 0.0259 259.8)",
+          "oklch(46% 0.0331 259.8)",
+          "oklch(57% 0.0380 259.8)",
+          "oklch(69% 0.0289 259.8)",
+          "oklch(82% 0.0164 259.8)",
+          "oklch(95% 0.0065 259.8)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Titlu de autentificare",
+        "purpose": "Titlul de acces la spațiul de lucru."
+      },
+      "headline": {
+        "displayName": "Titlu de pagină",
+        "purpose": "Titlul principal al spațiului operațional."
+      },
+      "title": {
+        "displayName": "Titlu de secțiune",
+        "purpose": "Titluri de panouri și dialoguri."
+      },
+      "body": {
+        "displayName": "Text de bază",
+        "purpose": "Text de interfață și explicații scurte."
+      },
+      "label": {
+        "displayName": "Etichetă de stare",
+        "purpose": "Etichetele compacte ale indicatorilor de stare."
+      },
+      "action": {
+        "displayName": "Text de buton",
+        "purpose": "Etichetele acțiunilor standard."
+      },
+      "metric": {
+        "displayName": "Valoare de indicator",
+        "purpose": "Valori tabulare din indicatorii zilei."
+      },
+      "field": {
+        "displayName": "Text de câmp",
+        "purpose": "Valori editabile în formularele cu etichete."
+      }
+    },
+    "shadows": [
+      {
+        "name": "dialog",
+        "value": "0 18px 54px #14274335",
+        "purpose": "Umbră difuză sub dialogul modal."
+      },
+      {
+        "name": "map-control",
+        "value": "0 2px 7px #263d6b27",
+        "purpose": "Separă controalele hărții de geografie."
+      },
+      {
+        "name": "map-marker",
+        "value": "0 1px 4px #17243a77",
+        "purpose": "Conturează opririle deasupra hărții."
+      }
+    ],
+    "motion": [
+      {
+        "name": "duration",
+        "value": "150ms",
+        "purpose": "Durata schimbării de fundal, contur și culoare a butoanelor."
+      },
+      {
+        "name": "ease",
+        "value": "cubic-bezier(.2,.65,.35,1)",
+        "purpose": "Curba comună a tranzițiilor pentru butoane."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "0ms",
+        "purpose": "Durata tranzițiilor la preferința de mișcare redusă."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "nav-narrow",
+        "value": "1160px"
+      },
+      {
+        "name": "map-stacked",
+        "value": "940px"
+      },
+      {
+        "name": "menu-on-demand",
+        "value": "720px"
+      },
+      {
+        "name": "small-screen",
+        "value": "430px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Buton principal",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Pornirea unei acțiuni centrale, precum planificarea rutelor.",
+      "html": "<button type=\"button\" class=\"ds-button-primary\"><svg aria-hidden=\"true\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"6\" cy=\"18\" r=\"2\"/><path d=\"M9 18h6.5a3.5 3.5 0 0 0 0-7h-7a3.5 3.5 0 0 1 0-7H15\"/><circle cx=\"18\" cy=\"4\" r=\"2\"/></svg>Planifică rutele</button>",
+      "css": ".ds-button-primary { display: inline-flex; align-items: center; justify-content: center; gap: .46rem; box-sizing: border-box; border: 1px solid transparent; border-radius: var(--radius-control, .5rem); background: none; cursor: pointer; transition: background-color var(--duration, 150ms) var(--ease, cubic-bezier(.2,.65,.35,1)), border-color var(--duration, 150ms) var(--ease, cubic-bezier(.2,.65,.35,1)), color var(--duration, 150ms) var(--ease, cubic-bezier(.2,.65,.35,1)); min-height: 2.56rem; padding: .61rem .82rem; font: 620 .92rem/1.22 var(--font-ui, \"IBM Plex Sans Variable\", \"Segoe UI\", Arial, sans-serif); white-space: nowrap; background: var(--action, #234adc); border-color: var(--action, #234adc); color: #fff; } .ds-button-primary:hover:not(:disabled) { background: var(--action-hover, #1b3ebf); border-color: var(--action-hover, #1b3ebf); } .ds-button-primary:active:not(:disabled) { background: var(--action-press, #173395); border-color: var(--action-press, #173395); } .ds-button-primary:disabled { cursor: default; opacity: .56; } .ds-button-primary:focus-visible { outline: 3px solid var(--focus, #3158e9); outline-offset: 3px; } @media (prefers-reduced-motion: reduce) { .ds-button-primary { transition-duration: 0ms; } }"
+    },
+    {
+      "name": "Buton secundar",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Acțiune de sprijin, precum importarea livrărilor.",
+      "html": "<button type=\"button\" class=\"ds-button-secondary\"><svg aria-hidden=\"true\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"/><polyline points=\"17 8 12 3 7 8\"/><line x1=\"12\" x2=\"12\" y1=\"3\" y2=\"15\"/></svg>Importă livrări</button>",
+      "css": ".ds-button-secondary { display: inline-flex; align-items: center; justify-content: center; gap: .46rem; box-sizing: border-box; border: 1px solid transparent; border-radius: var(--radius-control, .5rem); background: none; cursor: pointer; transition: background-color var(--duration, 150ms) var(--ease, cubic-bezier(.2,.65,.35,1)), border-color var(--duration, 150ms) var(--ease, cubic-bezier(.2,.65,.35,1)), color var(--duration, 150ms) var(--ease, cubic-bezier(.2,.65,.35,1)); min-height: 2.56rem; padding: .61rem .82rem; font: 620 .92rem/1.22 var(--font-ui, \"IBM Plex Sans Variable\", \"Segoe UI\", Arial, sans-serif); white-space: nowrap; background: var(--surface, #fff); border-color: var(--line-strong, #abbad2); color: #273c5a; } .ds-button-secondary:hover:not(:disabled) { background: var(--soft, #edf2fb); border-color: #8ea4cd; } .ds-button-secondary:disabled { cursor: default; opacity: .56; } .ds-button-secondary:focus-visible { outline: 3px solid var(--focus, #3158e9); outline-offset: 3px; } @media (prefers-reduced-motion: reduce) { .ds-button-secondary { transition-duration: 0ms; } }"
+    },
+    {
+      "name": "Buton textual",
+      "kind": "button",
+      "refersTo": "button-text",
+      "description": "Acces discret la o listă sau la o secțiune asociată.",
+      "html": "<button type=\"button\" class=\"ds-button-text\">Toate livrările</button>",
+      "css": ".ds-button-text { display: inline-flex; align-items: center; justify-content: center; gap: .46rem; box-sizing: border-box; border: 1px solid transparent; border-radius: var(--radius-control, .5rem); background: none; cursor: pointer; transition: background-color var(--duration, 150ms) var(--ease, cubic-bezier(.2,.65,.35,1)), border-color var(--duration, 150ms) var(--ease, cubic-bezier(.2,.65,.35,1)), color var(--duration, 150ms) var(--ease, cubic-bezier(.2,.65,.35,1)); min-height: 2rem; padding: .41rem .49rem; color: var(--action-hover, #1b3ebf); font: 620 .91rem/1.22 var(--font-ui, \"IBM Plex Sans Variable\", \"Segoe UI\", Arial, sans-serif); text-align: left; } .ds-button-text:hover:not(:disabled) { background: var(--action-soft, #e8eeff); color: var(--action-hover, #1b3ebf); } .ds-button-text:disabled { cursor: default; opacity: .56; } .ds-button-text:focus-visible { outline: 3px solid var(--focus, #3158e9); outline-offset: 3px; } @media (prefers-reduced-motion: reduce) { .ds-button-text { transition-duration: 0ms; } }"
+    },
+    {
+      "name": "Câmp etichetat",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Etichetă persistentă și contur clar pentru editare.",
+      "html": "<label class=\"ds-field\">E-mail<input class=\"ds-field-input\" name=\"email\" type=\"email\" autocomplete=\"username\" required></label>",
+      "css": ".ds-field { display: grid; gap: .36rem; min-width: 0; color: #405473; font-family: var(--font-ui, \"IBM Plex Sans Variable\", \"Segoe UI\", Arial, sans-serif); font-size: .94rem; font-weight: 600; line-height: 1.5; } .ds-field-input { width: 100%; box-sizing: border-box; min-width: 0; border: 1px solid var(--line-strong, #abbad2); border-radius: var(--radius-control, .5rem); background: var(--surface, #fff); padding: .6rem .75rem; color: #405473; font: 400 .94rem/1.5 var(--font-ui, \"IBM Plex Sans Variable\", \"Segoe UI\", Arial, sans-serif); } .ds-field-input:focus-visible { outline: 3px solid var(--focus, #3158e9); outline-offset: 3px; }"
+    },
+    {
+      "name": "Destinație de navigare",
+      "kind": "nav",
+      "refersTo": "nav-item-current",
+      "description": "Selecția din meniul lateral combină pictograma, eticheta și fundalul cobalt pal.",
+      "html": "<nav class=\"ds-nav\" aria-label=\"Navigare principală\"><a class=\"ds-nav-link\" href=\"#overview\" aria-current=\"page\"><svg aria-hidden=\"true\" width=\"19\" height=\"19\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect width=\"7\" height=\"7\" x=\"3\" y=\"3\" rx=\"1\"/><rect width=\"7\" height=\"7\" x=\"14\" y=\"3\" rx=\"1\"/><rect width=\"7\" height=\"7\" x=\"14\" y=\"14\" rx=\"1\"/><rect width=\"7\" height=\"7\" x=\"3\" y=\"14\" rx=\"1\"/></svg>Dispecerat</a><a class=\"ds-nav-link\" href=\"#planning\"><svg aria-hidden=\"true\" width=\"19\" height=\"19\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"6\" cy=\"18\" r=\"2\"/><path d=\"M9 18h6.5a3.5 3.5 0 0 0 0-7h-7a3.5 3.5 0 0 1 0-7H15\"/><circle cx=\"18\" cy=\"4\" r=\"2\"/></svg>Planificare</a></nav>",
+      "css": ".ds-nav { background: var(--rail, #f8faff); border-right: 1px solid var(--line, #d6dfed); padding: .8rem; display: grid; gap: .18rem; } .ds-nav-link { display: flex; align-items: center; gap: .68rem; min-height: 2.63rem; box-sizing: border-box; padding: .56rem .62rem; border-radius: var(--radius-control, .5rem); font: 500 .94rem/1.5 var(--font-ui, \"IBM Plex Sans Variable\", \"Segoe UI\", Arial, sans-serif); color: #374962; text-decoration: none; } .ds-nav-link:hover { background: var(--soft, #edf2fb); color: var(--ink, #17243a); } .ds-nav-link[aria-current=page] { background: var(--action-soft, #e8eeff); color: #1839b6; font-weight: 650; } .ds-nav-link:focus-visible { outline: 3px solid var(--focus, #3158e9); outline-offset: 3px; }"
+    },
+    {
+      "name": "Etichete de stare",
+      "kind": "chip",
+      "refersTo": "badge-positive",
+      "description": "Texte și puncte colorate pentru confirmare, atenționare și eroare.",
+      "html": "<span class=\"ds-badges\"><span class=\"ds-badge ds-badge-positive\"><i aria-hidden=\"true\"></i>Livrată</span><span class=\"ds-badge ds-badge-warning\"><i aria-hidden=\"true\"></i>De verificat</span><span class=\"ds-badge ds-badge-negative\"><i aria-hidden=\"true\"></i>Eșuată</span><span class=\"ds-badge ds-badge-neutral\"><i aria-hidden=\"true\"></i>În așteptare</span></span>",
+      "css": ".ds-badges { display: flex; align-items: center; flex-wrap: wrap; gap: .42rem; } .ds-badge { display: inline-flex; align-items: center; gap: .37rem; padding: .25rem .48rem; border-radius: .32rem; font: 600 .82rem/1.32 var(--font-ui, \"IBM Plex Sans Variable\", \"Segoe UI\", Arial, sans-serif); } .ds-badge i { width: .39rem; height: .39rem; border-radius: 50%; background: currentColor; flex: none; } .ds-badge-positive { color: var(--positive, #175e49); background: var(--positive-soft, #e6f3ec); } .ds-badge-warning { color: var(--warning, #794712); background: var(--warning-soft, #fff1d9); } .ds-badge-negative { color: var(--negative, #922d43); background: var(--negative-soft, #fbeaf0); } .ds-badge-neutral { color: #465a79; background: var(--soft, #edf2fb); }"
+    },
+    {
+      "name": "Panou de lucru",
+      "kind": "card",
+      "refersTo": "panel",
+      "description": "Suprafață albă cu titlu, separatoare și conținut operațional.",
+      "html": "<section class=\"ds-panel\"><header class=\"ds-panel-head\"><h2>Starea operațiunilor</h2></header><div class=\"ds-panel-body\">Toate destinațiile sunt verificate.</div></section>",
+      "css": ".ds-panel { min-width: 0; background: var(--surface, #fff); border: 1px solid var(--line, #d6dfed); border-radius: var(--radius-panel, .75rem); color: var(--ink, #17243a); font: 400 1rem/1.5 var(--font-ui, \"IBM Plex Sans Variable\", \"Segoe UI\", Arial, sans-serif); } .ds-panel-head { padding: 1rem 1.1rem .92rem; } .ds-panel-head h2 { margin: 0; font-size: 1.18rem; font-weight: 650; line-height: 1.18; letter-spacing: -.023em; } .ds-panel-body { padding: .69rem 1.1rem; border-top: 1px solid var(--line, #d6dfed); }"
+    },
+    {
+      "name": "Traseu cu oprire numerotată",
+      "kind": "custom",
+      "refersTo": "map-stop",
+      "description": "Un traseu cobalt cu halou alb și un marcaj al opririi de aceeași culoare.",
+      "html": "<div class=\"ds-map-key\"><svg class=\"ds-route-line\" aria-hidden=\"true\" width=\"36\" height=\"24\" viewBox=\"0 0 36 24\" fill=\"none\" stroke-linecap=\"round\"><path d=\"M4 18 14 7 32 11\" stroke=\"white\" stroke-width=\"8\"/><path d=\"M4 18 14 7 32 11\" stroke=\"currentColor\" stroke-width=\"4.5\"/></svg><button class=\"ds-map-stop\" type=\"button\" aria-label=\"Oprirea 3, strada Columna\">3</button></div>",
+      "css": ".ds-map-key { --ds-route-color: var(--marker, #284ddd); display: flex; gap: .8rem; align-items: center; padding: .7rem 1.1rem; background: #e8f0fa; } .ds-route-line { color: var(--ds-route-color); } .ds-map-stop { display: grid; place-items: center; box-sizing: border-box; min-width: 1.55rem; height: 1.55rem; padding: 0; border: 2px solid white; border-radius: 50%; background: var(--ds-route-color); color: #fff; box-shadow: 0 1px 4px #17243a77; font-family: var(--font-ui, \"IBM Plex Sans Variable\", \"Segoe UI\", Arial, sans-serif); font-size: .73rem; font-weight: 650; cursor: pointer; } .ds-map-stop:focus-visible { outline: 3px solid var(--focus, #3158e9); outline-offset: 3px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Orientare urbană",
+    "overview": "RouteBridge preia semnele utile din orientarea urbană. Antetul bleumarin fixează identitatea spațiului de lucru, panoul lateral pal grupează destinațiile, iar cobaltul indică acțiunea sau selecția curentă.\n\nPanourile albe și separatoarele fine susțin o densitate utilă în dispecerat. În teren, ordinea rutei și starea sincronizării rămân vizibile într-o coloană. Harta demonstrativă pornește de la geografia Chișinăului, cu date OpenStreetMap din extrasul Geofabrik.",
+    "keyCharacteristics": [
+      "O culoare urmărește ruta din listă până la linia de pe hartă și opririle numerotate.",
+      "Româna și rusa folosesc aceeași ierarhie tipografică. Orele, totalurile și rambursurile folosesc cifre tabulare.",
+      "Etichetele de stare sunt lizibile independent de culoare."
+    ],
+    "rules": [
+      {
+        "name": "Regula culorii consecvente a rutei",
+        "body": "Folosește aceeași culoare pentru indicatorul din listă, linia de pe hartă și opririle numerotate ale rutei selectate.",
+        "section": "colors"
+      },
+      {
+        "name": "Regula cifrelor tabulare",
+        "body": "Aliniază cifrele în contoare, tabele, ore și sume cu `font-variant-numeric: tabular-nums`.",
+        "section": "typography"
+      },
+      {
+        "name": "Regula panourilor plane",
+        "body": "Separă panourile de lucru prin diferențe de ton și contururi de 1 px. Rezervă umbrele de adâncime pentru dialoguri și elemente suprapuse hărții.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do Păstrează conturul de focalizare cobalt de 3 px și etichetele pentru acțiunile reprezentate doar prin pictograme.",
+      "Do Păstrează vizibile numerele opririlor și atribuirea OpenStreetMap și Geofabrik pe harta demonstrativă.",
+      "Do Afișează distinct «Salvat pe telefon» și «Sincronizat» când curierul raportează o oprire."
+    ],
+    "donts": [
+      "Don’t Folosi doar culoarea ca să comunici starea unei livrări sau a sincronizării.",
+      "Don’t Recolora marcajele opririlor independent de traseul selectat."
+    ]
+  }
+}

@@ -1,0 +1,32 @@
+# Navigare, adrese și securitate
+
+## Decizii de produs
+
+| Subiect din conversații | Decizie implementată |
+| --- | --- |
+| Waze și Google Maps | PWA-ul arată ambele opțiuni la o oprire activă. Linkurile HTTPS includ exclusiv coordonatele destinației și opțiunile necesare navigării. Deschiderea are loc la acțiunea curierului și suprimă adresa paginii de origine. Se aplică traseului până la oprirea aleasă. [Waze Deep Links](https://developers.google.com/waze/deeplinks) · [Google Maps URLs](https://developers.google.com/maps/documentation/urls/get-started) |
+| Precizia adreselor | Căutarea normalizează câteva aliasuri documentate în română și rusă pe câmpurile structurate și păstrează sufixul numărului de imobil. Prioritizează candidații cărora le corespunde numărul și marchează celelalte rezultate drept orientative. Dacă textul și componentele coincid în aceeași firmă și istoricul indică un singur pin confirmat, dispecerul îl poate selecta ca sugestie. Confirmarea rămâne obligatorie, iar query-ul dinspre backend către geocoder exclude apartamentul și instrucțiunile. [Nominatim Search](https://nominatim.org/release-docs/latest/api/Search/) |
+| Simulare comercială | Raportul de combustibil calculează kilometrii economisiți, costul estimat înainte și după, economia brută, plus rezultatul lunar și anual după abonament. Valorile sunt ipoteze editabile și se calculează în browser. Estimarea economică rezultată se validează cu datele măsurate în pilot. |
+| Hartă și cost de rutare | OSRM și OR-Tools calculează și optimizează rutele. Stilul MapLibre se poate configura cu `VITE_MAP_STYLE_URL`. OpenFreeMap este o opțiune cu atribuire și termeni proprii, inclusiv posibilitatea găzduirii locale. Setarea unui serviciu de hărți rămâne la nivelul instalării. [OpenFreeMap](https://openfreemap.org/quick_start/) |
+
+Registrul de adrese, acuratețea la nivel de intrare, geocoderul secundar și traficul istoric cer o sursă geografică autorizată, o evaluare pe date locale și condiții de operare agreate. Ghidul IPCBI documentează consultarea publică. Pentru integrare trebuie confirmate accesul automat și drepturile de reutilizare pentru setul ales. Eșantionul de 500 de adrese din propunere rămâne o probă de pilot. Prețurile comerciale, procesul de vânzare și parteneriatele se validează separat. [Ghidul IPCBI pentru consultarea publică](https://www.ipcbi.gov.md/sites/default/files/media/documents/2025-08/accesarea_informatiilor_publice_din_registrul_de_stat_al_unitatilor.pdf)
+
+## Constatări de securitate și remedieri
+
+| Constatare | Remediere |
+| --- | --- |
+| Schimbarea firmei în altă filă putea lăsa ecranul și sesiunea serverului în contexte diferite. Citirea rutelor curierului putea ajunge astfel în cache-ul vechi, iar descărcările directe se bazau doar pe sesiune. | Clientul trimite firma și utilizatorul din interfață, iar serverul verifică perechea față de sesiune. Un context schimbat primește `409` înaintea accesului la date și redeschide profilul curent. Descărcările de rapoarte și dovezi trec prin aceeași verificare. Coada locală verifică și profilul activ înainte să accepte evenimente noi. |
+| Compose permitea cookie-uri de sesiune fără `Secure` când setarea lipsea. | Implicit cookie-ul este `Secure`. Demo-ul HTTP local solicită explicit excepția în `.env.example`. |
+| Erorile Nginx pentru callback puteau reține calea care conține secretul. Service workerul avea un antet local de cache care împiedica moștenirea anteturilor de securitate. | Proxy-ul dezactivează jurnalul de erori pe locația callback și păstrează revalidarea service workerului cu `expires -1`. Politica CSP blochează scripturile din surse externe și încadrarea paginii. Serviciul de hărți configurat poate în continuare furniza resurse prin HTTPS. [NGINX HTTP headers](https://nginx.org/en/docs/http/ngx_http_headers_module.html) |
+| Configurația geocoderului putea ocoli refuzul serviciului public Nominatim dacă numele DNS se termina cu punct. | Verificarea respinge și forma DNS cu punct final și refuză URL-urile cu credențiale, query sau fragment. HTTP rămâne disponibil pentru un geocoder privat configurat de operator. [Politica serviciului public Nominatim](https://operations.osmfoundation.org/policies/nominatim/) |
+
+Verificarea a inclus separarea firmelor, autorizarea rutelor și dovezilor, CSRF, MFA, criptarea și transportul credențialelor CRM, procesarea importurilor și anulărilor, stocarea offline și setările proxy-ului. Scanarea de secrete a rulat pe sursa locală, iar OSV a verificat dependențele rezolvate Java, web și Python.
+
+## Rezultate verificate
+
+- Au trecut 35 de teste Java, inclusiv recuperarea separată a unui job CRM dintr-o arhivă semnată V17, 28 de scenarii API, testul cu MFA obligatoriu, 4 teste ale solverului și 3 teste ale extensiei. Flyway a migrat o copie V31 la V32 și a păstrat cele 271 de livrări de test. Contractele validează 77 de căi OpenAPI.
+- Chromium la 320 px a verificat destinația și deschiderea ambelor linkuri cu răspunsuri simulate și a confirmat absența antetului Referer. PWA-ul a salvat rezultatul offline, l-a păstrat după reîncărcare și l-a sincronizat la reconectare. Simularea de combustibil a redat cazul de referință în română și rusă, cu câmpuri goale și rezultat lunar negativ testate separat. Exportul CSV a trecut prin verificarea firmei și a utilizatorului. [Navigare curier](../output/impeccable/curier-navigare-320.png) · [Simulare desktop](../output/impeccable/simulare-combustibil.png) · [Simulare mobilă în rusă](../output/impeccable/simulare-combustibil-mobil-ru.png)
+- Un geocoder simulat a verificat normalizarea aliasurilor, numărul `23/1`, filtrarea rezultatelor străine, ordinea candidaților, eliminarea duplicatelor și cache-ul. Testele API au verificat că istoricul ambiguu și pinurile altei firme sunt excluse din sugestiile locale.
+- Gitleaks a raportat zero secrete în codul local. OSV a raportat zero vulnerabilități cunoscute pentru cele 133 de componente Java, 147 de pachete web și cele două seturi Python rezolvate. Configurația Compose și workflowul CI au trecut validarea de sintaxă. Nginx 1.28.2 a fost verificat nativ pe Windows, cu destinația proxy și dispozitivul de jurnal adaptate pentru test. Politica CSP și revalidarea sunt prezente pe service worker, iar ruta publică Prometheus răspunde cu `404`.
+
+Probele de navigare au rulat în Chromium, cu date și destinații sintetice. Lansarea aplicațiilor instalate pe iOS și Android, rularea workflowului pe GitHub Actions și configurația TLS și a jurnalelor din staging rămân probe de lansare.

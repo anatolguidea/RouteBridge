@@ -1,0 +1,52 @@
+debug: false
+logging.level.org.springframework.jdbc.core: INFO
+spring:
+  application.name: routebridge
+  datasource:
+    url: ${RB_DB_URL:jdbc:postgresql://localhost:5432/routebridge}
+    username: ${RB_DB_USER:routebridge}
+    password: ${RB_DB_PASSWORD:routebridge}
+    hikari:
+      maximum-pool-size: 12
+  flyway:
+    user: ${RB_MIGRATION_USER:${RB_DB_USER:routebridge}}
+    password: ${RB_MIGRATION_PASSWORD:${RB_DB_PASSWORD:routebridge}}
+  servlet.multipart:
+    max-file-size: 10MB
+    max-request-size: 11MB
+  http.converters.preferred-json-mapper: jackson2
+  jackson2:
+    serialization.write-dates-as-timestamps: false
+  web.error:
+    include-message: never
+    include-stacktrace: never
+server:
+  port: ${RB_PORT:8080}
+  address: ${RB_BIND:127.0.0.1}
+  shutdown: graceful
+  servlet.session:
+    timeout: 8h
+    cookie:
+      name: RB_SESSION
+      http-only: true
+      secure: ${RB_COOKIE_SECURE:true}
+      same-site: lax
+management.endpoints.web.exposure.include: health,prometheus
+routebridge:
+  optimizer: ${RB_OPTIMIZER_URL:http://localhost:8090}
+  optimizer-token: ${RB_OPTIMIZER_TOKEN:}
+  osrm: ${RB_OSRM_URL:}
+  routing-version: ${RB_ROUTING_VERSION:unconfigured}
+  geocoder: ${RB_GEOCODER_URL:}
+  demo: ${RB_DEMO:false}
+  key: ${RB_CREDENTIAL_KEY:}
+  bootstrap-email: ${RB_BOOTSTRAP_EMAIL:}
+  bootstrap-password: ${RB_BOOTSTRAP_PASSWORD:}
+  bootstrap-company: ${RB_BOOTSTRAP_COMPANY:}
+  poll-minutes: ${RB_CRM_POLL_MINUTES:5}
+  crm-stale-minutes: ${RB_CRM_STALE_MINUTES:20}
+  monitoring-token: ${RB_MONITORING_TOKEN:}
+  require-admin-mfa: ${RB_REQUIRE_ADMIN_MFA:false}
+  mfa-key: ${RB_MFA_KEY:}
+  crm-hosts: ${RB_CRM_HOSTS:}
+  proof-dir: ${RB_PROOF_DIR:./private-proofs}

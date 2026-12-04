@@ -1,0 +1,10 @@
+{
+  "schema_version":"1.0",
+  "items":[
+    {"operation":"upsert","mode":"full_snapshot","source_record_id":"ORDER-00125","delivery_key":"main","source_revision":17,
+     "source_updated_at":"2026-12-03T19:20:00Z","delivery_date":"2026-12-04","timezone":"Europe/Chisinau",
+     "address":{"country_code":"MD","locality":"Chișinău","raw_text":"Adresă demonstrativă"},
+     "window":{"start":"10:00","end":"14:00"},"window_rule":"service_start","service_seconds":300,
+     "weight_grams":3500,"cod":{"amount_minor":45000,"currency":"MDL"},"source_status":"ready_for_delivery"}
+  ]
+}

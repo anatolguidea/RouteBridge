@@ -1,0 +1,91 @@
+name: routebridge
+services:
+  db:
+    image: postgis/postgis:17-3.6@sha256:1ac10b2551ba84ae05db8e7da477afcd0a3fede99bcb7705da2ee157390cb095
+    environment:
+      POSTGRES_DB: routebridge
+      POSTGRES_USER: routebridge_migration
+      POSTGRES_PASSWORD: ${RB_DB_PASSWORD:?Set RB_DB_PASSWORD in .env}
+      RB_RUNTIME_PASSWORD: ${RB_RUNTIME_PASSWORD:?Set RB_RUNTIME_PASSWORD in .env}
+    volumes:
+      - database:/var/lib/postgresql/data
+      - ./infra/init-db.sh:/docker-entrypoint-initdb.d/35-routebridge-role.sh:ro
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U routebridge_migration -d routebridge"]
+      interval: 4s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+  optimizer:
+    build:
+      context: .
+      dockerfile: optimizer/Dockerfile
+    environment:
+      RB_OPTIMIZER_HOST: 0.0.0.0
+      RB_OPTIMIZER_TOKEN: ${RB_OPTIMIZER_TOKEN:?Set RB_OPTIMIZER_TOKEN in .env}
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+  api:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    environment:
+      RB_PORT: 8080
+      RB_BIND: 0.0.0.0
+      RB_DB_URL: jdbc:postgresql://db:5432/routebridge
+      RB_DB_USER: routebridge_app
+      RB_DB_PASSWORD: ${RB_RUNTIME_PASSWORD:?Set RB_RUNTIME_PASSWORD in .env}
+      RB_MIGRATION_USER: routebridge_migration
+      RB_MIGRATION_PASSWORD: ${RB_DB_PASSWORD:?Set RB_DB_PASSWORD in .env}
+      RB_OPTIMIZER_URL: http://optimizer:8090
+      RB_OPTIMIZER_TOKEN: ${RB_OPTIMIZER_TOKEN:?Set RB_OPTIMIZER_TOKEN in .env}
+      RB_DEMO: ${RB_DEMO:-false}
+      RB_COOKIE_SECURE: ${RB_COOKIE_SECURE:-true}
+      RB_CREDENTIAL_KEY: ${RB_CREDENTIAL_KEY:-}
+      RB_CRM_POLL_MINUTES: ${RB_CRM_POLL_MINUTES:-5}
+      RB_CRM_STALE_MINUTES: ${RB_CRM_STALE_MINUTES:-20}
+      RB_MONITORING_TOKEN: ${RB_MONITORING_TOKEN:-}
+      RB_REQUIRE_ADMIN_MFA: ${RB_REQUIRE_ADMIN_MFA:-false}
+      RB_MFA_KEY: ${RB_MFA_KEY:-}
+      RB_CRM_HOSTS: ${RB_CRM_HOSTS:-}
+      RB_OSRM_URL: ${RB_OSRM_URL:-}
+      RB_ROUTING_VERSION: ${RB_ROUTING_VERSION:-unconfigured}
+      RB_GEOCODER_URL: ${RB_GEOCODER_URL:-}
+      RB_IMPORT_ROWS_PER_HOUR: ${RB_IMPORT_ROWS_PER_HOUR:-30000}
+      RB_FILE_PREVIEWS_PER_HOUR: ${RB_FILE_PREVIEWS_PER_HOUR:-60}
+      RB_GEOCODER_REQUESTS_PER_MINUTE: ${RB_GEOCODER_REQUESTS_PER_MINUTE:-60}
+      RB_PLANNING_REQUESTS_PER_10_MINUTES: ${RB_PLANNING_REQUESTS_PER_10_MINUTES:-30}
+      RB_SERVICE_AREA_GEOJSON: ${RB_SERVICE_AREA_GEOJSON:-}
+      RB_EXCLUDED_GEOJSON: ${RB_EXCLUDED_GEOJSON:-}
+      RB_BOOTSTRAP_EMAIL: ${RB_BOOTSTRAP_EMAIL:-}
+      RB_BOOTSTRAP_PASSWORD: ${RB_BOOTSTRAP_PASSWORD:-}
+      RB_BOOTSTRAP_COMPANY: ${RB_BOOTSTRAP_COMPANY:-}
+      RB_PROOF_RETENTION_CRON: "${RB_PROOF_RETENTION_CRON:-0 23 * * * *}"
+      RB_PROOF_DIR: /app/proofs
+    volumes:
+      - proofs:/app/proofs
+    depends_on:
+      db:
+        condition: service_healthy
+      optimizer:
+        condition: service_healthy
+    restart: unless-stopped
+  web:
+    build:
+      context: .
+      dockerfile: web/Dockerfile
+      args:
+        VITE_MAP_STYLE_URL: ${VITE_MAP_STYLE_URL:-}
+        VITE_DEMO_LOGIN: ${RB_DEMO:-false}
+    ports:
+      - "127.0.0.1:${RB_PORT:-4173}:8080"
+    depends_on: [api]
+    restart: unless-stopped
+volumes:
+  database: {}
+  proofs: {}
+

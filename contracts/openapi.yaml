@@ -1,0 +1,1938 @@
+openapi: 3.1.0
+info:
+  title: RouteBridge API
+  version: 0.1.0
+  description: API-ul pilotului logistic multi-tenant. Ziua operațională folosește fusul firmei.
+servers:
+  - url: http://localhost:4173
+security:
+  - session: []
+paths:
+  /v1/session/csrf:
+    get:
+      security: []
+      summary: Token CSRF de sesiune
+      responses:
+        '200': {description: Tokenul și numele antetului}
+  /v1/session:
+    get:
+      summary: Utilizatorul, rolul și firmele disponibile
+      responses:
+        '200': {description: Profilul autenticat}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {description: Acces refuzat sau MFA_REQUIRED până la confirmarea celui de-al doilea factor}
+  /v1/session/login:
+    post:
+      security: []
+      summary: Verifică parola și inițiază sesiunea
+      description: Trimite antetul CSRF obținut anterior. Pentru conturile cu MFA, profilul și API-urile operaționale rămân blocate până la confirmarea codului.
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: {type: string, format: email}
+                password: {type: string, format: password}
+      responses:
+        '204': {description: Parola a fost verificată. Consultă starea MFA.}
+        '401': {$ref: '#/components/responses/Problem'}
+  /v1/session/mfa:
+    get:
+      summary: Starea verificării în doi pași pentru sesiunea curentă
+      responses:
+        '200':
+          description: Starea autentificării
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [state]
+                properties:
+                  state: {enum: [READY, ENROLL, VERIFY, PASSWORD_REQUIRED]}
+        '401': {$ref: '#/components/responses/Problem'}
+  /v1/session/mfa/setup:
+    post:
+      summary: Configurează aplicația de autentificare cu un tichet de la operator
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ticket]
+              properties:
+                ticket: {type: string, pattern: '^[A-Za-z0-9_-]{43}$'}
+      responses:
+        '200':
+          description: Cheie Base32 și imaginea QR, furnizate numai în sesiunea de configurare.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [secret, qr_image]
+                properties:
+                  secret: {type: string}
+                  qr_image: {type: string, description: Imagine PNG ca URL de date}
+        '400': {$ref: '#/components/responses/Problem'}
+        '401': {$ref: '#/components/responses/Problem'}
+  /v1/session/mfa/verify:
+    post:
+      summary: Confirmă un cod nou din aplicația de autentificare
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: {type: string, pattern: '^[0-9]{6}$'}
+      responses:
+        '204': {description: Factor confirmat. Identificatorul sesiunii a fost rotit.}
+        '400': {$ref: '#/components/responses/Problem'}
+        '401': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+        '429': {$ref: '#/components/responses/Problem'}
+  /v1/connections:
+    get:
+      summary: Listează sursele din firma activă
+      responses:
+        '200': {description: Sursele fără secrete}
+    post:
+      summary: Creează o sursă API, Bitrix24 sau amoCRM
+      responses:
+        '200': {description: ID și cheia API sau calea callback afișată o singură dată}
+        '402': {$ref: '#/components/responses/Problem'}
+        '429': {$ref: '#/components/responses/CrmRateLimit'}
+  /v1/source-freshness:
+    get:
+      summary: Actualitatea surselor CRM configurate în firma activă
+      description: Disponibil proprietarului, administratorului și dispecerului. Sursele dezactivate sau fără mapare sunt excluse.
+      responses:
+        '200':
+          description: Ultima sincronizare reușită și starea surselor
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [stale_after_minutes, items, require_current_crm, publication_blocked]
+                properties:
+                  stale_after_minutes: {type: integer, minimum: 1}
+                  require_current_crm: {type: boolean}
+                  publication_blocked: {type: boolean}
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name, provider, last_success_at, state]
+                      properties:
+                        id: {type: string, format: uuid}
+                        name: {type: string}
+                        provider: {enum: [BITRIX24, AMOCRM]}
+                        last_success_at: {type: [string, 'null'], format: date-time}
+                        state: {enum: [CURRENT, AWAITING_SYNC, STALE, DEGRADED, REAUTH_REQUIRED, PERMISSION_LOST, SUBSCRIPTION_EXPIRED]}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+  /v1/connections/{id}/schema:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      summary: Câmpurile și maparea CRM
+      responses:
+        '200': {description: Identificatori de câmp și capabilități}
+        '402': {$ref: '#/components/responses/Problem'}
+        '429': {$ref: '#/components/responses/CrmRateLimit'}
+  /v1/connections/{id}/pipelines:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      summary: Listează fluxurile CRM disponibile pentru conexiune
+      responses:
+        '200': {$ref: '#/components/responses/CrmCatalog'}
+        '401': {$ref: '#/components/responses/Problem'}
+        '402': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '429': {$ref: '#/components/responses/CrmRateLimit'}
+        '503': {$ref: '#/components/responses/Problem'}
+  /v1/connections/{id}/pipelines/{pipeline}/stages:
+    parameters:
+      - {$ref: '#/components/parameters/Id'}
+      - {name: pipeline, in: path, required: true, schema: {type: string, pattern: '^(0|[1-9][0-9]{0,17})$'}}
+    get:
+      summary: Listează etapele CRM din fluxul selectat
+      responses:
+        '200': {$ref: '#/components/responses/CrmCatalog'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '401': {$ref: '#/components/responses/Problem'}
+        '402': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '429': {$ref: '#/components/responses/CrmRateLimit'}
+        '503': {$ref: '#/components/responses/Problem'}
+  /v1/connections/{id}/reauthorize:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      summary: Reautorizează același cont CRM
+      responses:
+        '200': {description: ID-ul conexiunii păstrate}
+        '401': {$ref: '#/components/responses/Problem'}
+        '402': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+        '429': {$ref: '#/components/responses/CrmRateLimit'}
+  /v1/connections/{id}/mapping-tests:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      summary: Testează maparea și compară valorile CRM cu cele pentru import
+      description: Testul citește până la 30 de comenzi din fluxul ales sau până la 12 ID-uri specificate. Se păstrează 30 de minute doar amprentele și contextul testului pentru administratorul care l-a rulat.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mapping]
+              properties:
+                mapping: {$ref: '#/components/schemas/CrmMapping'}
+                sample_ids:
+                  type: array
+                  maxItems: 12
+                  uniqueItems: true
+                  items: {type: string, pattern: '^[1-9][0-9]{0,17}$'}
+      responses:
+        '200':
+          description: Exemple, clasificări, câmpuri pentru comparație și valori implicite
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CrmMappingPreview'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '402': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+        '429': {$ref: '#/components/responses/CrmRateLimit'}
+  /v1/connections/{id}/callback:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    patch:
+      summary: Configurează autentificarea notificărilor Bitrix24 sau rotește calea CRM
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                rotate: {type: boolean}
+                application_token: {type: string, writeOnly: true, maxLength: 240}
+      responses:
+        '200': {description: ID-ul conexiunii și calea nouă doar dacă a fost rotită}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+  /v1/connections/{id}/mappings:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      summary: Activează o mapare validată în previzualizare
+      parameters: [{$ref: '#/components/parameters/IfMatch'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mapping, schema_hash, mapping_hash]
+              properties:
+                mapping: {$ref: '#/components/schemas/CrmMapping'}
+                schema_hash: {type: string, pattern: '^[a-f0-9]{64}$'}
+                mapping_hash: {type: string, pattern: '^[a-f0-9]{64}$'}
+      responses:
+        '200': {description: Versiunea nouă a mapării}
+        '402': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+        '412': {$ref: '#/components/responses/Problem'}
+        '429': {$ref: '#/components/responses/CrmRateLimit'}
+  /v1/connections/{id}/sync-jobs:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      summary: Sincronizare la cerere
+      parameters: [{$ref: '#/components/parameters/Idempotency'}]
+      responses:
+        '202': {$ref: '#/components/responses/Accepted'}
+  /v1/sync-jobs:
+    get:
+      summary: Jurnalul operațiilor de import și scriere CRM ale firmei
+      responses:
+        '200': {description: 'Cele mai recente 80 de joburi. Scrierile CRM includ outbox_state.'}
+        '403': {$ref: '#/components/responses/Problem'}
+  /v1/sync-jobs/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      summary: Raportul scanării sau scrierii CRM
+      responses:
+        '200': {description: 'Starea și rezultatul. Pentru scrieri, outbox_state indică PENDING, SENT, SUPERSEDED sau CANCELLED.'}
+  /v1/import-batches:
+    post:
+      security: [{integration: []}, {session: []}]
+      summary: Recepționează cel mult 500 de operații și 2 MiB
+      parameters: [{$ref: '#/components/parameters/Idempotency'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: './import-batch.schema.json'}
+      responses:
+        '202': {$ref: '#/components/responses/Accepted'}
+        '409': {$ref: '#/components/responses/Problem'}
+        '413': {$ref: '#/components/responses/Problem'}
+        '429': {$ref: '#/components/responses/TechnicalLimit'}
+  /v1/import-batches/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      security: [{integration: []}, {session: []}]
+      summary: Raport pe element al lotului
+      responses:
+        '200': {description: Starea jobului și rezultatele pe rând}
+        '404': {$ref: '#/components/responses/Problem'}
+  /v1/file-imports/preview:
+    post:
+      summary: Previzualizează un CSV UTF-8 sau XLSX cu mapare
+      requestBody: {$ref: '#/components/requestBodies/FileImport'}
+      responses:
+        '200': {description: Coloane, foi și exemple}
+        '400': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '429': {$ref: '#/components/responses/TechnicalLimit'}
+  /v1/file-imports:
+    post:
+      summary: Import de fișier
+      parameters: [{$ref: '#/components/parameters/Idempotency'}]
+      requestBody: {$ref: '#/components/requestBodies/FileImport'}
+      responses:
+        '202': {$ref: '#/components/responses/Accepted'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '429': {$ref: '#/components/responses/TechnicalLimit'}
+  /v1/file-imports/templates:
+    get:
+      summary: Listează șabloanele de import ale firmei active
+      responses:
+        '200': {description: Lista de identificatori, nume și formate}
+    post:
+      summary: Salvează maparea reutilizabilă pentru un format și o foaie sau un separator
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, format, mapping]
+              properties:
+                name: {type: string, minLength: 1, maxLength: 80}
+                format: {enum: [csv, xlsx]}
+                delimiter: {enum: [',', ';', tab], description: Obligatoriu pentru CSV}
+                sheet_name: {type: string, minLength: 1, maxLength: 31, description: Numele exact al foii XLSX}
+                mapping:
+                  type: object
+                  required: [source_record_id]
+                  additionalProperties: {type: string, minLength: 1, maxLength: 100}
+      responses:
+        '200': {description: Identificatorul, numele și formatul șablonului}
+        '400': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+  /v1/file-imports/templates/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    delete:
+      summary: Elimină șablonul firmei și înregistrează acțiunea în jurnal
+      responses:
+        '204': {description: Șablon șters}
+        '404': {$ref: '#/components/responses/Problem'}
+  /v1/deliveries:
+    get:
+      summary: Livrări în ziua selectată
+      parameters:
+        - {$ref: '#/components/parameters/Day'}
+        - {name: cursor, in: query, schema: {type: string}, description: Cursor opac din next_cursor}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200}}
+        - {name: status, in: query, schema: {enum: [ready, blocked, cancelled, excluded]}}
+        - {name: execution_state, in: query, schema: {enum: [pending, in_progress, delivered, failed, rescheduled]}}
+        - {name: source_id, in: query, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Elemente și next_cursor. O livrare legată are source_primary_id și starea operațională excluded.}
+  /v1/deliveries/source-matches:
+    get:
+      summary: Livrări care pot avea același ID și aceeași cheie în altă conexiune
+      parameters: [{$ref: '#/components/parameters/Day'}]
+      responses:
+        '200':
+          description: Maximum 30 de livrări ale zilei care merită verificate
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, more]
+                properties:
+                  more: {type: boolean}
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, external_id, source, raw_text]
+                      properties:
+                        id: {type: string, format: uuid}
+                        external_id: {type: string}
+                        source: {type: string}
+                        raw_text: {type: string}
+        '403': {$ref: '#/components/responses/Problem'}
+  /v1/deliveries/{id}/source-matches:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      summary: Compară livrări din conexiuni diferite și arată legătura autoritară existentă
+      parameters:
+        - {name: external_id, in: query, schema: {type: string, maxLength: 150}, description: Include rezultatele pentru acest ID extern exact}
+        - {name: include_reviewed, in: query, schema: {type: boolean, default: false}, description: Include perechile marcate ca distincte}
+      responses:
+        '200':
+          description: Livrarea de referință, sursa autoritară dacă este legată și maximum 30 de rezultate
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [reference, items, more]
+                properties:
+                  reference: {$ref: '#/components/schemas/SourceMatchDelivery'}
+                  primary: {$ref: '#/components/schemas/SourceMatchDelivery'}
+                  more: {type: boolean}
+                  items:
+                    type: array
+                    items:
+                      allOf:
+                        - {$ref: '#/components/schemas/SourceMatchDelivery'}
+                        - type: object
+                          required: [linked, reviewed_distinct, same_id, same_address]
+                          properties:
+                            linked: {type: boolean}
+                            reviewed_distinct: {type: boolean}
+                            same_id: {type: boolean}
+                            same_address: {type: boolean}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+    post:
+      summary: Confirmă autoritatea, separă o pereche sau înregistrează că livrările sunt distincte
+      description: Verifică ambele versiuni. O alocare activă, un colet fără retur confirmat sau o tentativă blochează excluderea livrării secundare.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [candidate_id, reference_version, candidate_version, decision]
+              properties:
+                candidate_id: {type: string, format: uuid}
+                reference_version: {type: integer, minimum: 1}
+                candidate_version: {type: integer, minimum: 1}
+                decision: {enum: [KEEP_REFERENCE, KEEP_CANDIDATE, UNLINK, DISTINCT, REOPEN]}
+      responses:
+        '204': {description: Decizie aplicată}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+        '412': {$ref: '#/components/responses/Problem'}
+  /v1/deliveries/{id}/history:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      summary: Cronologia operațională a livrării din firma activă
+      description: Arată evenimentele persistate, în ordinea înregistrării. Pentru o tentativă, occurred_at păstrează ora raportată de curier.
+      parameters:
+        - {name: cursor, in: query, schema: {type: string}, description: Cursor opac din next_cursor}
+      responses:
+        '200':
+          description: Cel mult 40 de evenimente și revizia curentă la sursă
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [source, external_id, current_source_revision, items, next_cursor]
+                properties:
+                  source: {type: string}
+                  external_id: {type: string}
+                  current_source_revision: {type: string}
+                  next_cursor: {type: [string, "null"]}
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [event_id, kind, registered_at, occurred_at, actor, details]
+                      properties:
+                        event_id: {type: string, format: uuid}
+                        kind: {type: string}
+                        registered_at: {type: string, format: date-time}
+                        occurred_at: {type: [string, "null"], format: date-time}
+                        actor: {type: [string, "null"]}
+                        details: {type: object}
+        '404': {$ref: '#/components/responses/Problem'}
+  /v1/deliveries/address-confirmations:
+    post:
+      summary: Confirmă atomic pinurile revizuite
+      description: Fiecare livrare trebuie să apară o singură dată. O versiune depășită respinge întregul lot.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  minItems: 1
+                  maxItems: 20
+                  items:
+                    type: object
+                    required: [delivery_id, version, lat, lon]
+                    properties:
+                      delivery_id: {type: string, format: uuid}
+                      version: {type: integer, minimum: 1, maximum: 2147483647}
+                      lat: {type: number}
+                      lon: {type: number}
+      responses:
+        '200': {description: Livrările confirmate și versiunile noi}
+        '400': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '412': {$ref: '#/components/responses/Problem'}
+  /v1/deliveries/{id}/address-candidates:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      summary: Sugestii pentru adresa din sursă
+      responses:
+        '200':
+          description: Puncte pentru confirmare manuală, din istoricul firmei, cache sau geocoder
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [lat, lon, label, precision]
+                  properties:
+                    lat: {type: number}
+                    lon: {type: number}
+                    label: {type: string}
+                    precision: {type: string, enum: [previously_confirmed, house_number_match, review_required, synthetic_demo]}
+        '429': {$ref: '#/components/responses/TechnicalLimit'}
+  /v1/deliveries/{id}/address-confirmations:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      summary: Confirmă coordonatele destinației
+      parameters: [{$ref: '#/components/parameters/IfMatch'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [lat, lon]
+              properties: {lat: {type: number}, lon: {type: number}}
+      responses:
+        '200': {description: Versiunea nouă a livrării}
+        '412': {$ref: '#/components/responses/Problem'}
+  /v1/deliveries/{id}/reschedule:
+    post:
+      summary: Reprogramează o livrare eligibilă după o tentativă fără livrare
+      description: O livrare încărcată poate fi reprogramată după confirmarea returului fizic.
+      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/IfMatch'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [date]
+              properties:
+                date: {type: string, format: date}
+      responses:
+        '200': {description: Livrarea și ziua operațională nouă}
+        '409': {$ref: '#/components/responses/Problem'}
+        '412': {$ref: '#/components/responses/Problem'}
+  /v1/company/settings:
+    get:
+      summary: Fusul orar, limba implicită și regulile firmei active
+      description: Disponibil proprietarului și administratorului.
+      responses:
+        '200': {description: Setările versionate și lista fusurilor orare IANA}
+        '403': {$ref: '#/components/responses/Problem'}
+    put:
+      summary: Actualizează configurația firmei active
+      description: Schimbarea fusului sau a regulii opririlor opționale invalidează propunerile precedente. Regula de sincronizare CRM se evaluează la publicare.
+      parameters: [{$ref: '#/components/parameters/IfMatch'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [timezone, language, allow_optional_omissions, require_current_crm]
+              properties:
+                timezone: {type: string, example: Europe/Chisinau}
+                language: {enum: [ro, ru]}
+                allow_optional_omissions: {type: boolean}
+                require_current_crm: {type: boolean}
+      responses:
+        '200': {description: Configurația și versiunile actualizate}
+        '400': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '412': {$ref: '#/components/responses/Problem'}
+  /v1/members:
+    get:
+      summary: Lista membrilor firmei active, inclusiv versiunea accesului
+      responses:
+        '200': {description: Lista membrilor și a rolurilor}
+        '403': {$ref: '#/components/responses/Problem'}
+    post:
+      summary: Creează direct un cont nou în firma activă
+      description: Interfață păstrată pentru clienții existenți. Proprietarul folosește invitații pentru conturi care există deja.
+      responses:
+        '200': {description: Identificatorul și rolul membrului creat}
+        '403': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+  /v1/members/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    patch:
+      summary: Actualizează accesul unui membru din firma activă
+      description: Acțiune disponibilă proprietarului. O schimbare cere o nouă autentificare pentru firma respectivă.
+      parameters: [{$ref: '#/components/parameters/IfMatch'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role, active]
+              properties:
+                role: {enum: [ADMIN, DISPATCHER, DRIVER, FINANCE]}
+                active: {type: boolean}
+      responses:
+        '200': {description: Accesul și versiunea curentă}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '412': {$ref: '#/components/responses/Problem'}
+  /v1/members/invitations:
+    get:
+      summary: Listează invitațiile recente pentru proprietarul firmei active
+      responses:
+        '200': {description: Invitații și stări, fără codurile secrete}
+        '403': {$ref: '#/components/responses/Problem'}
+    post:
+      summary: Emite o invitație de 48 de ore
+      description: Afișează codul o singură dată și revocă invitația precedentă neacceptată din aceeași firmă pentru acea adresă.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, role]
+              properties:
+                email: {type: string, format: email}
+                role: {enum: [ADMIN, DISPATCHER, DRIVER, FINANCE]}
+      responses:
+        '200': {description: ID, expirare și codul invitației pentru link}
+        '403': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+  /v1/members/invitations/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    delete:
+      summary: Revocă o invitație neacceptată din firma activă
+      responses:
+        '204': {description: Invitație revocată}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+  /v1/invitations/preview:
+    post:
+      security: []
+      summary: Verifică o invitație și stabilește următorul pas de autentificare
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: {type: string, pattern: '^[A-Za-z0-9_-]{43}$'}
+      responses:
+        '200': {description: Compania, adresa invitată, rolul și starea acceptării}
+        '404': {$ref: '#/components/responses/Problem'}
+  /v1/invitations/accept:
+    post:
+      security: []
+      summary: Acceptă o invitație
+      description: Protecția CSRF se aplică. Pentru un cont existent este necesară sesiunea adresei invitate și verificarea MFA când contul o cere.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: {type: string, pattern: '^[A-Za-z0-9_-]{43}$'}
+                name: {type: string, description: Numele titularului la crearea contului}
+                password: {type: string, format: password, description: Parola stabilită de titular pentru contul nou}
+      responses:
+        '200': {description: Firma și adresa contului invitat}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+  /v1/fleet:
+    get:
+      summary: Depozite, vehicule, curieri și ture
+      parameters: [{$ref: '#/components/parameters/Day'}]
+      responses:
+        '200': {description: Resursele flotei asociate firmei}
+  /v1/planning-inputs:
+    get:
+      summary: Livrările eligibile și turele disponibile pentru calcul
+      description: Totalurile acoperă ziua din firma activă. Pentru o revizie sunt folosite alocările rutei indicate, depozitul și tura inițială.
+      parameters:
+        - {$ref: '#/components/parameters/Day'}
+        - {name: replaces_route_id, in: query, description: Se transmite împreună cu versiunea rutei, schema: {type: string, format: uuid}}
+        - {name: replaces_route_version, in: query, schema: {type: integer, minimum: 1}}
+      responses:
+        '200':
+          description: Depozitele active, selecțiile disponibile și limitele pentru un calcul
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [depots, stops, shifts, stop_count, shift_count, max_stops, max_shifts]
+                properties:
+                  depots:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name, lat, lon]
+                  stops:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, external_id, raw_text, lat, lon]
+                  shifts:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, driver_name, vehicle_name]
+                  stop_count: {type: integer, minimum: 0}
+                  shift_count: {type: integer, minimum: 0}
+                  max_stops: {type: integer, minimum: 1}
+                  max_shifts: {type: integer, minimum: 1}
+                  planning_time:
+                    oneOf:
+                      - {$ref: '#/components/schemas/PlanningTimeSession'}
+                      - {type: 'null'}
+                  replacement:
+                    allOf:
+                      - {$ref: '#/components/schemas/RouteReplacement'}
+                      - type: object
+                        properties:
+                          changes:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                id: {type: string, format: uuid}
+                                external_id: {type: string}
+                                raw_text: {type: string}
+                                state: {enum: [blocked, cancelled, excluded, moved]}
+        '403': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+  /v1/planning-jobs:
+    get:
+      summary: Calculele zilei
+      parameters:
+        - {$ref: '#/components/parameters/Day'}
+        - {name: replaces_route_id, in: query, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Calculele firmei active}
+    post:
+      summary: Creează un snapshot și un job de optimizare
+      description: O revizie păstrează ruta inițială în serviciu cât timp este calculată noua propunere.
+      parameters: [{$ref: '#/components/parameters/Idempotency'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [date, depot_id]
+              properties:
+                date: {type: string, format: date}
+                depot_id: {type: string, format: uuid}
+                search_budget_seconds: {type: integer, minimum: 1, maximum: 60, default: 30}
+                locks: {type: object, additionalProperties: {type: string, format: uuid}}
+                replacement: {$ref: '#/components/schemas/RouteReplacement'}
+      responses:
+        '202': {$ref: '#/components/responses/Accepted'}
+        '409': {$ref: '#/components/responses/Problem'}
+        '429': {$ref: '#/components/responses/TechnicalLimit'}
+  /v1/planning-time:
+    post:
+      summary: Pornește măsurarea organizării pentru ziua sau revizia aleasă
+      description: Măsurarea activă se asociază calculelor noi până la prima publicare aferentă sau până la anulare. Un retry întoarce aceeași măsurare.
+      parameters: [{$ref: '#/components/parameters/Idempotency'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [date]
+              properties:
+                date: {type: string, format: date}
+                replaces_route_id: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Măsurarea și momentul ei de început
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PlanningTimeSession'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+  /v1/planning-time/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    delete:
+      summary: Renunță la o măsurare încă nepublicată
+      responses:
+        '204': {description: Măsurarea nu va intra în raport}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+  /v1/planning-jobs/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      summary: Stare, snapshot, soluție și diferențe
+      responses:
+        '200':
+          description: Starea calculului și rezultatul, dacă este disponibil. Etapa și momentul începerii pot fi nule pentru calculele în așteptare și pentru înregistrările istorice.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, state, attempts, phase, phase_started_at, error_code]
+                properties:
+                  id: {type: string, format: uuid}
+                  state: {enum: [QUEUED, RUNNING, DONE, FAILED, CANCELLED, STALE]}
+                  attempts: {type: integer, minimum: 0}
+                  phase: {enum: [PREPARING, MATRIX, SOLVER, VALIDATION, null]}
+                  phase_started_at: {type: [string, "null"], format: date-time}
+                  error_code: {type: [string, "null"]}
+                  planning_time_session_id: {type: [string, 'null'], format: uuid}
+                  snapshot:
+                    type: object
+                    properties:
+                      selection:
+                        type: object
+                        required: [date, depot_id, filter, cutoff_at]
+                        description: Manifestul selecției la momentul calculului. Calculele istorice pot omite acest câmp.
+                        properties:
+                          date: {type: string, format: date}
+                          depot_id: {type: string, format: uuid}
+                          filter: {enum: [READY_UNALLOCATED, ROUTE_REVISION]}
+                          cutoff_at: {type: string, format: date-time}
+                  changes:
+                    type: object
+                    description: Diferențele față de selecția curentă, pentru o propunere calculată și încă nepublicată.
+                    required: [new_deliveries, backlog_hash, changed_deliveries, fleet_changed, settings_changed, route_changed, routing_changed]
+                    properties:
+                      new_deliveries: {type: array, items: {type: string, format: uuid}}
+                      backlog_hash: {type: string, pattern: '^[a-f0-9]{64}$'}
+                      changed_deliveries: {type: array, items: {type: string, format: uuid}}
+                      fleet_changed: {type: boolean}
+                      settings_changed: {type: boolean}
+                      route_changed: {type: boolean}
+                      routing_changed: {type: boolean}
+        '404': {$ref: '#/components/responses/Problem'}
+    delete:
+      summary: Anulează jobul activ
+      description: Anularea confirmată împiedică salvarea rezultatelor ulterioare. O cerere repetată pentru același job anulat primește 204.
+      responses:
+        '204': {description: Job anulat}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+  /v1/plans/{id}/draft:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    put:
+      summary: Înlocuiește ordinea și repartizarea unei propuneri
+      parameters: [{$ref: '#/components/parameters/IfMatch'}]
+      responses:
+        '200': {description: Propunerea validată și versiunea nouă}
+        '409': {$ref: '#/components/responses/Problem'}
+  /v1/plans/{id}/publish:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      summary: Revalidează și publică atomic ruta
+      description: Verifică regulile, versiunea propunerii și sincronizarea CRM cerută de firmă. Confirmarea livrărilor noi rămase în așteptare se referă la lista verificată. Dacă lista diferă de cea confirmată, răspunsul PLAN_BACKLOG_CHANGED include noile diferențe. Pentru o revizie, publicarea confirmată retrage vechea rută și eliberează alocările în aceeași tranzacție. Reluarea idempotentă păstrează rezultatul.
+      parameters: [{$ref: '#/components/parameters/Idempotency'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                draft_revision: {type: integer, minimum: 1, default: 1}
+                leave_new_in_backlog: {type: boolean, default: false}
+                backlog_hash:
+                  type: string
+                  pattern: '^[a-f0-9]{64}$'
+                  description: Valoarea din changes.backlog_hash asociată listei verificate. Cerută la confirmarea unei liste cu livrări noi.
+                approve_optional_omissions: {type: boolean, default: false}
+                confirm_unloaded:
+                  type: boolean
+                  description: Confirmarea dispecerului că ruta veche a rămas neîncărcată. Cerută pentru publicarea reviziei.
+      responses:
+        '200': {description: Rutele publicate}
+        '409': {$ref: '#/components/responses/Problem'}
+  /v1/dispatch/execution:
+    get:
+      summary: Starea execuției pentru ziua aleasă
+      description: Rutele și evenimentele de reconciliat provin din aceeași citire consecventă în PostgreSQL. Câmpul checked_at indică începutul citirii. Ultimul eveniment de curier indică momentul recepției în RouteBridge.
+      parameters:
+        - {name: date, in: query, required: true, schema: {type: string, format: date}}
+      responses:
+        '200':
+          description: Starea zilei pentru firma activă
+          headers:
+            Cache-Control:
+              schema: {type: string, const: no-store}
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [checked_at, items, reconciliation]
+                properties:
+                  checked_at: {type: string, format: date-time}
+                  items:
+                    type: array
+                    items:
+                      allOf:
+                        - {$ref: '#/components/schemas/RouteWithCargo'}
+                        - type: object
+                          required: [last_courier_event_at]
+                          properties:
+                            last_courier_event_at: {type: [string, "null"], format: date-time}
+                  reconciliation:
+                    type: array
+                    items:
+                      type: object
+                      required: [event_id, route_id, name, reason, event_type, received_at, disposition, proof_count]
+                      properties:
+                        event_id: {type: string, format: uuid}
+                        route_id: {type: string, format: uuid}
+                        name: {type: string}
+                        reason: {type: string}
+                        event_type: {type: string}
+                        received_at: {type: string, format: date-time}
+                        disposition: {enum: [DOCUMENTED, DUPLICATE, ESCALATED, APPLIED, null]}
+                        proof_count: {type: integer, minimum: 0}
+        '403': {$ref: '#/components/responses/Problem'}
+  /v1/dispatch/reconciliation/{id}/review:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      summary: Arată datele evenimentului și condițiile de aplicare pentru dispecer
+      responses:
+        '200':
+          description: Raportarea curierului, situația opririi și rezoluția existentă
+          headers:
+            Cache-Control: {schema: {const: no-store}}
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [event_id, event_type, event_code, received_at, delivery_version, address, due_minor, due_currency,
+                  reported_cash_minor, reported_currency, block_code, cash_confirmation_required, disposition, note]
+                properties:
+                  event_id: {type: string, format: uuid}
+                  event_type: {type: string}
+                  event_code: {type: string}
+                  received_at: {type: string, format: date-time}
+                  occurred_at: {type: [string, 'null'], format: date-time}
+                  reported_reason: {type: [string, 'null']}
+                  delivery_version: {type: [integer, 'null'], minimum: 1}
+                  address: {type: [string, 'null']}
+                  delivery_state: {type: [string, 'null']}
+                  due_minor: {type: [integer, 'null'], minimum: 0}
+                  due_currency: {type: [string, 'null']}
+                  reported_cash_minor: {type: [integer, 'null'], minimum: 0}
+                  reported_currency: {type: [string, 'null']}
+                  reported_payment_method: {$ref: '#/components/schemas/RecordedPaymentMethod'}
+                  block_code: {type: [string, 'null'], description: Codul care împiedică aplicarea rezultatului}
+                  cash_confirmation_required: {type: boolean}
+                  disposition: {enum: [DOCUMENTED, DUPLICATE, ESCALATED, APPLIED, null]}
+                  note: {type: [string, 'null']}
+                  confirmed_cash_minor: {type: [integer, 'null'], minimum: 0}
+                  confirmed_currency: {type: [string, 'null']}
+                  confirmed_payment_method: {$ref: '#/components/schemas/RecordedPaymentMethod'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+    post:
+      summary: Înregistrează rezoluția sau aplică rezultatul verificat
+      description: APPLIED creează tentativa pentru evenimentul original. Aplicarea cere aceeași oprire activă, încărcată și fără retur, precum și confirmarea dispecerului. Încasarea se înregistrează după verificare. Repetarea aceleiași aplicări întoarce rezoluția deja înregistrată.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [disposition, note]
+              properties:
+                disposition: {enum: [DOCUMENTED, DUPLICATE, ESCALATED, APPLIED]}
+                note: {type: string, minLength: 1, maxLength: 500}
+                delivery_version: {type: integer, minimum: 1}
+                confirm_result: {const: true}
+                cash_minor: {type: [integer, 'null'], minimum: 0, maximum: 100000000000, description: Suma verificată când este necesară confirmarea. Zero înseamnă că nu s-a încasat nimic.}
+                currency: {type: [string, 'null'], pattern: '^[A-Za-z]{3}$', description: Moneda verificată pentru o încasare pozitivă.}
+                payment_method: {$ref: '#/components/schemas/RecordedPaymentMethod'}
+              if:
+                properties:
+                  disposition: {const: APPLIED}
+              then:
+                required: [delivery_version, confirm_result]
+      responses:
+        '200':
+          description: Rezoluția consemnată
+          content:
+            application/json:
+              schema: {type: object, required: [disposition], properties: {disposition: {enum: [DOCUMENTED, DUPLICATE, ESCALATED, APPLIED]}}}
+        '400': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+        '412': {$ref: '#/components/responses/Problem'}
+  /v1/dispatch/routes/{id}/close:
+    post:
+      summary: Închide ruta încărcată după rezolvarea inventarului
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses:
+        '204': {description: Ruta este închisă}
+        '409': {$ref: '#/components/responses/Problem'}
+  /v1/dispatch/routes/{route}/stops/{stop}/return:
+    post:
+      summary: Înregistrează returul fizic pentru livrarea aflată în vehicul
+      description: Returul înregistrat eliberează alocarea. Repetarea cererii păstrează ora și auditul primei confirmări.
+      parameters:
+        - {name: route, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: stop, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: {type: string, minLength: 1, maxLength: 400}
+      responses:
+        '204': {description: Retur fizic înregistrat}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+  /v1/driver/routes:
+    get:
+      summary: Rutele atribuite curierului autenticat
+      description: Fiecare rută identifică planul, revizia planului la publicare, ziua operațională și versiunea rutei. Opririle scoase din traseu păstrează poziția din versiunea publicată și au active=false.
+      parameters: [{$ref: '#/components/parameters/OfflineScope'}]
+      responses:
+        '200':
+          description: Rute, versiuni, fusul folosit la publicare și datele opririlor
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [date, items]
+                properties:
+                  date: {type: string, format: date}
+                  items: {type: array, items: {$ref: '#/components/schemas/RouteWithCargo'}}
+        '409': {$ref: '#/components/responses/Problem'}
+  /v1/driver/event-batches:
+    post:
+      summary: Persistă evenimentele offline cu deduplicare
+      description: SERVICE_STARTED înregistrează prima oră de început pentru oprire. Folosește stop_id și delivery_id și se poate sincroniza înaintea rezultatului.
+      parameters: [{$ref: '#/components/parameters/Idempotency'}, {$ref: '#/components/parameters/OfflineScope'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [device_id, events]
+              properties:
+                device_id: {type: string, format: uuid}
+                events:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items:
+                    type: object
+                    required: [event_id, route_id, route_version, type, occurred_at, sequence]
+                    properties:
+                      event_id: {type: string, format: uuid}
+                      route_id: {type: string, format: uuid}
+                      route_version: {type: integer, minimum: 1}
+                      type: {enum: [DOWNLOADED, ACCEPTED, LOADED, SERVICE_STARTED, DELIVERED, FAILED, RESCHEDULED]}
+                      occurred_at: {type: string, format: date-time}
+                      sequence: {type: integer, minimum: 1}
+                      stop_id: {type: string, format: uuid}
+                      delivery_id: {type: string, format: uuid}
+                      attempt_id: {type: string, format: uuid}
+                      reason: {type: string, maxLength: 400}
+                      cash_minor: {type: integer, minimum: 1, maximum: 100000000000}
+                      currency: {type: string, pattern: '^[A-Z]{3}$'}
+                      payment_method:
+                        allOf: [{$ref: '#/components/schemas/RecordedPaymentMethod'}]
+                        description: Modalitatea unei încasări pozitive. Evenimentele salvate în clienți mai vechi pot omite această valoare.
+      responses:
+        '200': {description: ACCEPTED, RECONCILE sau REJECTED pentru fiecare event_id}
+        '409': {$ref: '#/components/responses/Problem'}
+  /v1/proofs:
+    get:
+      summary: Listează dovezile unei tentative sau ale unui eveniment de reconciliere
+      description: Folosește exact unul dintre cei doi identificatori.
+      parameters:
+        - {name: attempt_id, in: query, schema: {type: string, format: uuid}}
+        - {name: reconciliation_event_id, in: query, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Dovezile accesibile în firma activă
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, kind, media_type, size_bytes, held]
+                      properties:
+                        id: {type: string, format: uuid}
+                        kind: {enum: [PHOTO, SIGNATURE]}
+                        media_type: {enum: [image/jpeg, image/png]}
+                        size_bytes: {type: integer}
+                        held: {type: boolean, description: Dovada este protejată de eliminare}
+        '400': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+  /v1/proofs/upload-intents:
+    post:
+      summary: Alocă o încărcare temporară pentru o fotografie sau semnătură
+      description: O semnătură cere un rezultat de predare. Dovezile de reconciliere urmează rezultatul înregistrat pentru oprire. Retrimiterea aceluiași proof_id permite reluarea sau reînnoirea încărcării. Un identificator trimis spre eliminare primește 410.
+      parameters: [{$ref: '#/components/parameters/OfflineScope'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [media_type, size_bytes]
+              oneOf:
+                - required: [attempt_id]
+                - required: [reconciliation_event_id]
+              properties:
+                proof_id: {type: string, format: uuid}
+                attempt_id: {type: string, format: uuid}
+                reconciliation_event_id: {type: string, format: uuid}
+                kind: {enum: [PHOTO, SIGNATURE], default: PHOTO}
+                media_type: {enum: [image/jpeg, image/png]}
+                size_bytes: {type: integer, minimum: 8, maximum: 5242880}
+              allOf:
+                - if:
+                    required: [kind]
+                    properties:
+                      kind: {const: SIGNATURE}
+                  then:
+                    properties:
+                      media_type: {const: image/png}
+                      size_bytes: {maximum: 1048576}
+      responses:
+        '201': {description: Identificator și cale de upload privată, valabilă 600 de secunde}
+        '400': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+        '410': {$ref: '#/components/responses/Problem'}
+  /v1/proofs/{id}/content:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    put:
+      summary: Încarcă fișierul pentru rezultatul propriu, inclusiv în reconciliere
+      parameters: [{$ref: '#/components/parameters/OfflineScope'}]
+      responses:
+        '204': {description: Dovadă verificată și stocată}
+        '400': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+        '410': {$ref: '#/components/responses/Problem'}
+    get:
+      summary: Descarcă dovada autorizată
+      responses:
+        '200': {description: Imagine binară privată, headers: {Cache-Control: {schema: {const: no-store}}}}
+        '404': {$ref: '#/components/responses/Problem'}
+  /v1/proofs/{id}/retention-hold:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    put:
+      summary: Proprietarul protejează o dovadă încărcată sau ridică protecția
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [hold]
+              properties:
+                hold: {type: boolean}
+      responses:
+        '200':
+          description: Starea protecției
+          content:
+            application/json:
+              schema: {type: object, required: [held], properties: {held: {type: boolean}}}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+  /v1/proofs/{id}/erasure:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      summary: Proprietarul retrage accesul la o dovadă și solicită ștergerea fișierului
+      description: Cererile repetate pentru același ID păstrează aceeași operație. Dovezile protejate necesită ridicarea protecției.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: {enum: [DATA_REQUEST, DUPLICATE, WRONG_ATTACHMENT, OTHER]}
+      responses:
+        '202':
+          description: Acces retras. Ștergerea poate fi încă în curs.
+          content:
+            application/json:
+              schema: {type: object, required: [queued], properties: {queued: {const: true}}}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+  /v1/reports/delivery-costs:
+    get:
+      summary: Cost estimat, execuție observată și registru de ramburs
+      parameters: [{$ref: '#/components/parameters/Day'}]
+      responses:
+        '200':
+          description: Indicatorii pentru ziua operațională
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  cash:
+                    type: array
+                    items: {$ref: '#/components/schemas/CashLedgerEntry'}
+  /v1/reports/planning-time:
+    get:
+      summary: Timpul măsurat de la începerea organizării până la publicare
+      parameters: [{$ref: '#/components/parameters/Day'}]
+      responses:
+        '200':
+          description: Planurile publicate pentru data operațională și acoperirea măsurării
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [date, published_count, measured_count, average_ms, items]
+                properties:
+                  date: {type: string, format: date}
+                  published_count: {type: integer, minimum: 0}
+                  measured_count: {type: integer, minimum: 0}
+                  average_ms: {type: [integer, 'null'], description: Media planurilor măsurate. Nulă în lipsa observațiilor.}
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [plan_id, published_at, started_at, revision, duration_ms]
+                      properties:
+                        plan_id: {type: string, format: uuid}
+                        published_at: {type: string, format: date-time}
+                        started_at: {type: [string, 'null'], format: date-time}
+                        timezone: {type: [string, 'null']}
+                        revision: {type: boolean}
+                        duration_ms: {type: [integer, 'null']}
+  /v1/reports/cash.csv:
+    get:
+      summary: Exportă registrul de ramburs și ultima verificare a fiecărei încasări
+      parameters: [{$ref: '#/components/parameters/Day'}]
+      responses:
+        '200':
+          description: Registru UTF-8 cu modalitatea de plată, versiunea verificată și valorile în unități minore
+          content:
+            text/csv:
+              schema: {type: string}
+  /v1/cash/{id}/entries:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      summary: Adaugă o predare fizică sau o corecție pentru o încasare
+      description: Necesită rolul de proprietar sau financiar. Predarea fizică se aplică numerarului sau încasărilor istorice cu metodă nespecificată.
+      parameters: [{$ref: '#/components/parameters/Idempotency'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type, amount_minor, reason]
+              properties:
+                type: {enum: [HANDED_OVER, CORRECTION]}
+                amount_minor: {type: integer, minimum: -100000000000, maximum: 100000000000}
+                reason: {type: string, maxLength: 300}
+      responses:
+        '200': {description: Identificatorul operației}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+  /v1/cash/{id}/verifications:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      summary: Consemnează verificarea unei încasări și a predării aferente
+      description: Confirmă sumele și versiunea din registrul firmei active. Verificarea se păstrează separat de tranzacții. O operație ulterioară cere o nouă confirmare.
+      parameters: [{$ref: '#/components/parameters/Idempotency'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ledger_revision, collected_minor, handed_over_minor, note]
+              properties:
+                ledger_revision: {type: integer, minimum: 0}
+                collected_minor: {type: integer, minimum: 0}
+                handed_over_minor: {type: integer, minimum: 0}
+                note: {type: string, maxLength: 300}
+      responses:
+        '200': {description: Identificatorul verificării}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+  /v1/reports/punctuality:
+    get:
+      summary: Punctualitatea livrărilor finalizate și acoperirea măsurării
+      description: Compară ora declarată de curier cu fereastra și regula din ruta publicată. Orele lipsă sau inconsistente sunt raportate separat de cazurile măsurate.
+      parameters: [{$ref: '#/components/parameters/Day'}]
+      responses:
+        '200':
+          description: Rezultatele pentru ziua operațională
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [delivered_count, measured_count, on_time_count, early_count, late_count, missing_start_count, missing_window_count, unreliable_time_count]
+                properties:
+                  delivered_count: {type: integer, minimum: 0}
+                  measured_count: {type: integer, minimum: 0}
+                  on_time_count: {type: integer, minimum: 0}
+                  early_count: {type: integer, minimum: 0}
+                  late_count: {type: integer, minimum: 0}
+                  missing_start_count: {type: integer, minimum: 0}
+                  missing_window_count: {type: integer, minimum: 0}
+                  unreliable_time_count: {type: integer, minimum: 0}
+  /v1/reports/pilot-indicators:
+    get:
+      summary: Adopție, rată de reușită, cost și distanță pe o perioadă operațională
+      description: Intervalul include ambele date și poate avea până la 31 de zile. Zilele folosite au cel puțin o publicare și o rută încărcată. Indicatorii observați folosesc numai rutele închise care au măsurătoarea respectivă.
+      parameters:
+        - {name: from, in: query, required: true, schema: {type: string, format: date}}
+        - {name: through, in: query, required: true, schema: {type: string, format: date}}
+      responses:
+        '200':
+          description: Agregatul perioadei și câte o înregistrare pentru fiecare zi, inclusiv zilele fără activitate
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [from, through, currency, totals, days]
+                properties:
+                  from: {type: string, format: date}
+                  through: {type: string, format: date}
+                  currency: {const: MDL}
+                  totals: {$ref: '#/components/schemas/PilotIndicatorRow'}
+                  days:
+                    type: array
+                    items: {$ref: '#/components/schemas/PilotIndicatorRow'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+  /v1/reports/pilot-indicators.csv:
+    get:
+      summary: Exportă zilele și agregatul raportului de indicatori
+      parameters:
+        - {name: from, in: query, required: true, schema: {type: string, format: date}}
+        - {name: through, in: query, required: true, schema: {type: string, format: date}}
+      responses:
+        '200':
+          description: CSV UTF-8, cu câte un rând DAY pentru fiecare zi și un rând TOTAL la final
+          content:
+            text/csv:
+              schema: {type: string}
+        '400': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+  /v1/reports/comparable-plans:
+    get:
+      summary: Propuneri fezabile disponibile pentru comparație
+      parameters: [{$ref: '#/components/parameters/Day'}]
+      responses:
+        '200': {description: Identitatea și momentul calculului}
+  /v1/reports/plan-comparison:
+    get:
+      summary: Compară estimări cu aceeași selecție și matrice
+      parameters:
+        - {name: baseline, in: query, required: true, schema: {type: string, format: uuid}}
+        - {name: proposal, in: query, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Distanțe și costuri comparabile}
+        '409': {$ref: '#/components/responses/Problem'}
+  /v1/sync-jobs/{id}/retry:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      summary: Reia un job eșuat care mai poate fi executat
+      responses:
+        '202': {$ref: '#/components/responses/Accepted'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+  /v1/company/data/export:
+    post:
+      summary: Descarcă exportul operațional al firmei active, disponibil proprietarului
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [from, through]
+              properties:
+                from: {type: string, format: date}
+                through: {type: string, format: date, description: Ultima zi inclusă, cu maximum 31 de zile per export}
+      responses:
+        '200':
+          description: Fișier JSON cu livrări, versiuni de rută, opriri, tentative, rambursuri, măsurători și metadate despre dovezi
+          headers:
+            Content-Disposition: {schema: {type: string}}
+            Cache-Control: {schema: {const: no-store}}
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [schema_version, tenant_id, company, from, through, timezone, generated_at, deliveries, routes, stops, attempts, cash, measurements, proofs]
+                properties:
+                  schema_version: {const: '1.0'}
+                  tenant_id: {type: string, format: uuid}
+                  company: {type: string}
+                  from: {type: string, format: date}
+                  through: {type: string, format: date}
+                  timezone: {type: string}
+                  generated_at: {type: string, format: date-time}
+                  deliveries: {type: array, items: {type: object}}
+                  routes: {type: array, items: {type: object}}
+                  stops: {type: array, items: {type: object}}
+                  attempts:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        punctuality_status: {enum: [ON_TIME, EARLY, LATE, MISSING_START, MISSING_WINDOW, UNRELIABLE_TIME, null]}
+                        punctuality_observed_at: {type: [string, 'null'], format: date-time}
+                        reconciliation:
+                          description: Confirmarea dispecerului pentru o tentativă aplicată la reconciliere
+                          type: [object, 'null']
+                          properties:
+                            event_id: {type: string, format: uuid}
+                            applied_at: {type: string, format: date-time}
+                            actor_id: {type: string, format: uuid}
+                            note: {type: string}
+                            due_minor: {type: [integer, 'null'], minimum: 0}
+                            due_currency: {type: [string, 'null']}
+                            confirmed_cash_minor: {type: [integer, 'null'], minimum: 0}
+                            confirmed_currency: {type: [string, 'null']}
+                  cash: {type: array, items: {type: object}}
+                  cash_verifications: {type: array, items: {$ref: '#/components/schemas/CashVerification'}}
+                  planning_times:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: string, format: uuid}
+                        plan_id: {type: string, format: uuid}
+                        plan_date: {type: string, format: date}
+                        replaces_route_id: {type: [string, 'null'], format: uuid}
+                        started_by: {type: string, format: uuid}
+                        started_at: {type: string, format: date-time}
+                        published_at: {type: string, format: date-time}
+                        duration_ms: {type: integer}
+                  measurements: {type: array, items: {type: object}}
+                  proofs: {type: array, items: {type: object}}
+        '400': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+  /v1/company/data/import-retention:
+    get:
+      summary: Politica firmei și numărul de importuri eșuate eligibile, disponibil proprietarului
+      parameters:
+        - {name: days, in: query, schema: {type: integer, minimum: 7, maximum: 365}, description: Durata folosită numai pentru previzualizarea numărului}
+      responses:
+        '200': {$ref: '#/components/responses/ImportRetention'}
+        '403': {$ref: '#/components/responses/Problem'}
+    put:
+      summary: Actualizează politica pentru importurile eșuate, disponibil proprietarului
+      parameters: [{$ref: '#/components/parameters/IfMatch'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [days]
+              properties:
+                days: {type: [integer, 'null'], minimum: 7, maximum: 365, description: Null dezactivează eliminarea automată}
+      responses:
+        '200': {$ref: '#/components/responses/ImportRetention'}
+        '412': {$ref: '#/components/responses/Problem'}
+  /v1/company/data/import-retention/purge:
+    post:
+      summary: Elimină conținutul brut al unui lot de cel mult 500 de importuri eșuate eligibile
+      parameters: [{$ref: '#/components/parameters/IfMatch'}]
+      responses:
+        '200':
+          description: Numărul de importuri din care a fost eliminat conținutul brut
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [purged]
+                properties:
+                  purged: {type: integer, minimum: 0, maximum: 500}
+        '403': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+        '412': {$ref: '#/components/responses/Problem'}
+  /v1/company/data/proof-retention:
+    get:
+      summary: Politica dovezilor și numărul de fișiere eligibile, protejate și în coadă, disponibile proprietarului
+      parameters:
+        - {name: days, in: query, schema: {type: integer, minimum: 7, maximum: 3650}, description: Simulează numai numărul eligibil}
+      responses:
+        '200': {$ref: '#/components/responses/ProofRetention'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+    put:
+      summary: Proprietarul actualizează termenul de păstrare al dovezilor
+      parameters: [{$ref: '#/components/parameters/IfMatch'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [days]
+              properties:
+                days: {type: [integer, 'null'], minimum: 7, maximum: 3650, description: Null dezactivează eliminarea automată}
+      responses:
+        '200': {$ref: '#/components/responses/ProofRetention'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '412': {$ref: '#/components/responses/Problem'}
+  /v1/company/data/proof-retention/purge:
+    post:
+      summary: Proprietarul retrage accesul și pune în coadă cel mult 200 de dovezi expirate
+      parameters: [{$ref: '#/components/parameters/IfMatch'}]
+      responses:
+        '200':
+          description: Numărul de dovezi trimise spre eliminare
+          content:
+            application/json:
+              schema: {type: object, required: [queued], properties: {queued: {type: integer, minimum: 0, maximum: 200}}}
+        '403': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+        '412': {$ref: '#/components/responses/Problem'}
+  /v1/technical-usage:
+    get:
+      summary: Consum tehnic și momentul resetării cotei pentru firma activă
+      responses:
+        '200':
+          description: Disponibil proprietarului, administratorului și dispecerului
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [resource, used, limit, reset_at]
+                      properties:
+                        resource: {enum: [IMPORT_ROWS, FILE_PREVIEWS, GEOCODER_REQUESTS, PLANNING_REQUESTS]}
+                        used: {type: integer, minimum: 0}
+                        limit: {type: integer, minimum: 1}
+                        reset_at: {type: string, format: date-time}
+        '403': {$ref: '#/components/responses/Problem'}
+  /v1/usage:
+    get:
+      summary: Abonamentul firmei și consumul pentru luna selectată
+      parameters:
+        - {name: month, in: query, schema: {type: string, example: '2026-12'}}
+      responses:
+        '200':
+          description: Disponibil proprietarului, administratorului și rolului financiar
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [month, subscription_status, vehicles_used, deliveries_used]
+                properties:
+                  month: {type: string, example: '2026-12'}
+                  subscription_status: {enum: [PILOT, ACTIVE, SCHEDULED, EXPIRED, INACTIVE]}
+                  plan_name: {type: [string, 'null']}
+                  starts_on: {type: [string, 'null'], format: date}
+                  expires_on: {type: [string, 'null'], format: date, description: Ultima zi inclusă în perioada abonamentului}
+                  invoice_reference: {type: [string, 'null']}
+                  vehicles_used: {type: integer, minimum: 0}
+                  deliveries_used: {type: integer, minimum: 0, description: Livrări distincte în rute publicate pentru luna selectată}
+                  active_vehicles: {type: [integer, 'null'], minimum: 1}
+                  monthly_deliveries: {type: [integer, 'null'], minimum: 1}
+        '403': {$ref: '#/components/responses/Problem'}
+  /callbacks/{provider}/{connectionToken}:
+    parameters:
+      - {name: provider, in: path, required: true, schema: {enum: [bitrix24, amocrm]}}
+      - {name: connectionToken, in: path, required: true, schema: {type: string}}
+    post:
+      security: []
+      summary: Semnal de reverificare a datelor în CRM
+      responses:
+        '202': {description: Semnal acceptat}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '413': {$ref: '#/components/responses/Problem'}
+        '429': {$ref: '#/components/responses/Problem'}
+components:
+  securitySchemes:
+    session: {type: apiKey, in: cookie, name: RB_SESSION, description: Modificările trimit tokenul X-CSRF-TOKEN}
+    integration: {type: http, scheme: bearer, description: Cheie per conexiune pentru import}
+  parameters:
+    Id: {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    Day: {name: date, in: query, required: true, schema: {type: string, format: date}}
+    IfMatch: {name: If-Match, in: header, required: true, schema: {type: string}}
+    Idempotency: {name: Idempotency-Key, in: header, required: true, schema: {type: string, maxLength: 160}}
+    OfflineScope:
+      name: X-RouteBridge-Scope
+      in: header
+      description: Firma și contul afișate în interfață sau asociate cozii PWA, ca două UUID-uri separate prin două puncte. O nepotrivire cu sesiunea activă primește 409.
+      schema: {type: string, maxLength: 73}
+  schemas:
+    PilotIndicatorRow:
+      type: object
+      properties:
+        date: {type: [string, 'null'], format: date, description: Nulă pentru agregatul perioadei.}
+        days: {type: integer, minimum: 1}
+        published_days: {type: integer, minimum: 0}
+        used_days: {type: integer, minimum: 0}
+        published_plans: {type: integer, minimum: 0}
+        planned_routes: {type: integer, minimum: 0}
+        loaded_routes: {type: integer, minimum: 0}
+        planned_stops: {type: integer, minimum: 0}
+        estimated_routes: {type: integer, minimum: 0}
+        planned_meters: {type: [integer, 'null'], minimum: 0}
+        planned_meters_per_stop: {type: [number, 'null'], minimum: 0}
+        attempts: {type: integer, minimum: 0}
+        successful_attempts: {type: integer, minimum: 0}
+        success_ratio: {type: [number, 'null'], minimum: 0, maximum: 1}
+        distance_routes: {type: integer, minimum: 0}
+        measured_meters: {type: [integer, 'null'], minimum: 0}
+        distance_delivered: {type: integer, minimum: 0}
+        measured_meters_per_delivery: {type: [number, 'null'], minimum: 0}
+        cost_routes: {type: integer, minimum: 0}
+        measured_cost_minor: {type: [integer, 'null'], minimum: 0}
+        cost_delivered: {type: integer, minimum: 0}
+        cost_minor_per_delivery: {type: [number, 'null'], minimum: 0}
+    PlanningTimeSession:
+      type: object
+      required: [id, started_at]
+      properties:
+        id: {type: string, format: uuid}
+        started_at: {type: string, format: date-time}
+        plan_date: {type: string, format: date}
+        replaces_route_id: {type: [string, 'null'], format: uuid}
+        cancelled_at: {type: [string, 'null'], format: date-time}
+        published_plan_id: {type: [string, 'null'], format: uuid}
+    RecordedPaymentMethod:
+      type: [string, 'null']
+      enum: [CASH, CARD, TRANSFER, null]
+      description: Modalitatea declarată sau verificată. Null indică lipsa unei valori înregistrate.
+    CashLedgerEntry:
+      type: object
+      required: [id, type, amount_minor, currency, payment_method]
+      properties:
+        id: {type: string, format: uuid}
+        parent_id: {type: [string, 'null'], format: uuid}
+        type: {enum: [COLLECTED, HANDED_OVER, CORRECTION]}
+        amount_minor: {type: integer}
+        currency: {type: string}
+        payment_method: {$ref: '#/components/schemas/RecordedPaymentMethod'}
+        due_minor: {type: [integer, 'null'], minimum: 0}
+        due_currency: {type: [string, 'null']}
+        ledger_revision: {type: [integer, 'null'], minimum: 0}
+        collected_minor: {type: [integer, 'null'], minimum: 0}
+        handed_over_minor: {type: [integer, 'null'], minimum: 0}
+        verification_id: {type: [string, 'null'], format: uuid}
+        verified_revision: {type: [integer, 'null'], minimum: 0}
+        verified_collected_minor: {type: [integer, 'null'], minimum: 0}
+        verified_handed_over_minor: {type: [integer, 'null'], minimum: 0}
+        verified_at: {type: [string, 'null'], format: date-time}
+        verified_by: {type: [string, 'null']}
+        verification_note: {type: [string, 'null']}
+    CashVerification:
+      type: object
+      required: [id, collected_id, ledger_revision, collected_minor, handed_over_minor, actor_id, note, verified_at]
+      properties:
+        id: {type: string, format: uuid}
+        collected_id: {type: string, format: uuid}
+        ledger_revision: {type: integer, minimum: 0}
+        collected_minor: {type: integer, minimum: 0}
+        handed_over_minor: {type: integer, minimum: 0}
+        actor_id: {type: string, format: uuid}
+        note: {type: string}
+        verified_at: {type: string, format: date-time}
+    SourceMatchDelivery:
+      type: object
+      required: [id, version, delivery_date, delivery_key, source_primary_id, external_id, source_id, source, raw_text,
+                 eligibility_state, execution_state, window_start, window_end, weight_grams, cod_minor, currency, can_link]
+      properties:
+        id: {type: string, format: uuid}
+        version: {type: integer}
+        delivery_date: {type: string, format: date}
+        delivery_key: {type: string}
+        source_primary_id: {type: [string, 'null'], format: uuid}
+        external_id: {type: string}
+        source_id: {type: string, format: uuid}
+        source: {type: string}
+        raw_text: {type: string}
+        eligibility_state: {enum: [ready, blocked, excluded, cancelled]}
+        execution_state: {type: string}
+        window_start: {type: string}
+        window_end: {type: string}
+        weight_grams: {type: [integer, 'null']}
+        cod_minor: {type: [integer, 'null']}
+        currency: {type: [string, 'null']}
+        can_link: {type: boolean}
+    RouteReplacement:
+      type: object
+      required: [route_id, route_version]
+      properties:
+        route_id: {type: string, format: uuid}
+        route_version: {type: integer, minimum: 1}
+    RouteWithCargo:
+      type: object
+      required: [id, cargo, stops]
+      properties:
+        id: {type: string, format: uuid}
+        replaces_route_version: {type: [integer, "null"], minimum: 1}
+        cargo:
+          type: [object, "null"]
+          description: Starea după confirmarea încărcării. Greutatea folosește valorile din planul publicat.
+          required: [onboard_stops, known_weight_grams, unknown_weight_stops, unverified_release_stops]
+          properties:
+            onboard_stops: {type: integer, minimum: 0}
+            known_weight_grams: {type: integer, format: int64, minimum: 0}
+            unknown_weight_stops: {type: integer, minimum: 0}
+            unverified_release_stops: {type: integer, minimum: 0}
+        stops:
+          type: array
+          items:
+            type: object
+            required: [id, planned_grams, returned_at]
+            properties:
+              id: {type: string, format: uuid}
+              planned_grams: {type: [integer, "null"], format: int64, minimum: 0}
+              returned_at: {type: [string, "null"], format: date-time}
+              reconciled_event_id: {type: [string, "null"], format: uuid, description: Evenimentul acceptat printr-o decizie de reconciliere}
+              window_rule_snapshot: {enum: [service_start, service_end, null]}
+              window_start_at: {type: [string, 'null'], format: date-time}
+              window_end_at: {type: [string, 'null'], format: date-time}
+              service_started_at: {type: [string, 'null'], format: date-time}
+              cargo_status:
+                enum: [ONBOARD, DELIVERED, RETURNED, UNVERIFIED_RELEASE]
+                description: Disponibil după confirmarea încărcării. UNVERIFIED_RELEASE reprezintă o scoatere istorică pentru care lipsește confirmarea fizică.
+    CrmMapping:
+      type: object
+      required: [pipeline, ready_statuses, cancel_statuses, fields]
+      properties:
+        pipeline: {type: string, pattern: '^(0|[1-9][0-9]{0,17})$'}
+        ready_statuses: {type: array, minItems: 1, maxItems: 25, uniqueItems: true, items: {type: string, minLength: 1, maxLength: 100}}
+        cancel_statuses: {type: array, maxItems: 25, uniqueItems: true, items: {type: string, minLength: 1, maxLength: 100}}
+        fields:
+          type: object
+          required: [address, date]
+          additionalProperties: {type: string, minLength: 1, maxLength: 100}
+        use_primary_contact: {type: boolean}
+        verify_stage_catalog:
+          type: boolean
+          default: false
+          description: Când este activ, etapele configurate sunt verificate în fluxul CRM în timpul testului și înainte de activare.
+        result_field: {type: string, maxLength: 100}
+        currency: {type: string, pattern: '^[A-Z]{3}$', default: MDL}
+    CrmMappingPreview:
+      type: object
+      required: [schema_hash, mapping_hash, timezone, expires_at, scope, counts, samples]
+      properties:
+        schema_hash: {type: string}
+        mapping_hash: {type: string}
+        timezone: {type: string}
+        expires_at: {type: string, format: date-time}
+        scope: {enum: [PIPELINE_SAMPLE, SELECTED_IDS]}
+        counts: {type: object, additionalProperties: {type: integer}}
+        samples:
+          type: array
+          maxItems: 30
+          items:
+            type: object
+            required: [source_record_id, source_pipeline, source_status, normalized, classification, issues, defaults, fields, phone_checked_on_sync]
+            properties:
+              source_record_id: {type: string}
+              source_pipeline: {type: string}
+              source_status: {type: string}
+              normalized: {type: object}
+              classification: {enum: [mapped, blocked, invalid, excluded, cancelled]}
+              issues: {type: array, items: {type: string}}
+              defaults: {type: object}
+              phone_checked_on_sync: {type: boolean}
+              fields:
+                type: array
+                items:
+                  type: object
+                  required: [key, source_field, source_value, normalized_value, transform]
+                  properties:
+                    key: {type: string}
+                    source_field: {type: string}
+                    source_value: {}
+                    normalized_value: {}
+                    transform: {enum: [DELIVERY_DATE, INTEGER, LOCAL_TIME, TRIM_TEXT]}
+  requestBodies:
+    FileImport:
+      required: true
+      content:
+        multipart/form-data:
+          schema:
+            type: object
+            required: [file]
+            properties:
+              file: {type: string, format: binary}
+              delimiter: {enum: ['', ',', ';', tab]}
+              sheet: {type: integer, minimum: 0, default: 0}
+              mapping: {type: string, description: Obiect JSON cu numele coloanelor}
+              template_id: {type: string, format: uuid, description: Când este furnizat se folosesc configurația și maparea șablonului}
+  responses:
+    CrmCatalog:
+      description: Nume și identificatori stabili din CRM în ordinea furnizorului
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [items]
+            properties:
+              items:
+                type: array
+                items:
+                  type: object
+                  required: [id, name]
+                  properties:
+                    id: {type: string}
+                    name: {type: string}
+    CrmRateLimit:
+      description: Portalul CRM limitează temporar cererile
+      headers:
+        Retry-After:
+          description: Secunde până la următoarea încercare
+          schema: {type: integer, minimum: 1}
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, message, details, request_id]
+            properties:
+              code: {const: CRM_RATE_LIMITED}
+              message: {type: string}
+              request_id: {type: string, format: uuid}
+              details:
+                type: object
+                required: [retry_after]
+                properties:
+                  retry_after: {type: integer, minimum: 1}
+    TechnicalLimit:
+      description: Cota tehnică a companiei este depășită. Detaliile includ resource, used, limit, requested, reset_at și retry_after.
+      headers:
+        Retry-After:
+          description: Secunde până la următoarea încercare
+          schema: {type: integer, minimum: 1}
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, message, details, request_id]
+            properties:
+              code: {const: TECHNICAL_LIMIT_REACHED}
+              message: {type: string}
+              request_id: {type: string, format: uuid}
+              details:
+                type: object
+                required: [resource, used, limit, requested, reset_at, retry_after]
+                properties:
+                  resource: {enum: [IMPORT_ROWS, FILE_PREVIEWS, GEOCODER_REQUESTS, PLANNING_REQUESTS]}
+                  used: {type: integer, minimum: 0}
+                  limit: {type: integer, minimum: 1}
+                  requested: {type: integer, minimum: 1}
+                  reset_at: {type: string, format: date-time}
+                  retry_after: {type: integer, minimum: 1}
+    ImportRetention:
+      description: Durata salvată, versiunea și numărul de importuri eligibile
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [days, version, eligible]
+            properties:
+              days: {type: [integer, 'null'], minimum: 7, maximum: 365}
+              version: {type: integer, minimum: 1}
+              eligible: {type: integer, minimum: 0}
+    ProofRetention:
+      description: Durata salvată a dovezilor și numărul din fiecare stare
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [days, version, eligible, held, pending]
+            properties:
+              days: {type: [integer, 'null'], minimum: 7, maximum: 3650}
+              version: {type: integer, minimum: 1}
+              eligible: {type: integer, minimum: 0}
+              held: {type: integer, minimum: 0}
+              pending: {type: integer, minimum: 0}
+    Accepted:
+      description: Job salvat în PostgreSQL
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [job_id, status_url]
+            properties: {job_id: {type: string, format: uuid}, status_url: {type: string}}
+    Problem:
+      description: Eroare tipizată
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, message, details, request_id]
+            properties:
+              code: {type: string}
+              message: {type: string}
+              details: {type: object}
+              request_id: {type: string, format: uuid}
+

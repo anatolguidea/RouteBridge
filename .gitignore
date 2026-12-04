@@ -1,0 +1,17 @@
+.env
+.env.*
+!.env.example
+node_modules/
+dist/
+target/
+.venv/
+__pycache__/
+*.pyc
+*.log
+playwright-report/
+test-results/
+.idea/
+
+.playwright-cli/
+output/
+private-proofs/

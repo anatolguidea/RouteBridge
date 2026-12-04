@@ -1,0 +1,107 @@
+name: RouteBridge CI
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  security:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Scan source and Git history for secrets
+        run: python infra/security-check.py secrets
+      - name: Scan resolved dependencies
+        if: ${{ !cancelled() }}
+        run: python infra/security-check.py dependencies
+  build:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgis/postgis:17-3.6@sha256:1ac10b2551ba84ae05db8e7da477afcd0a3fede99bcb7705da2ee157390cb095
+        env:
+          POSTGRES_USER: routebridge_crm_test
+          POSTGRES_PASSWORD: routebridge-crm-test
+          POSTGRES_DB: routebridge_crm_test
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U routebridge_crm_test -d routebridge_crm_test"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      RB_BOOTSTRAP_EMAIL: ops-integration@qa.routebridge.local
+      RB_BOOTSTRAP_PASSWORD: Integration-RouteBridge-Only-2026
+      RB_BOOTSTRAP_COMPANY: RouteBridge Integration
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.17.0'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Verify Java and CRM recovery on PostgreSQL
+        run: mvn -B -ntp -f backend/pom.xml verify
+        env:
+          RB_CRM_INTEGRATION_DB: jdbc:postgresql://127.0.0.1:${{ job.services.postgres.ports['5432'] }}/routebridge_crm_test
+          RB_DB_USER: routebridge_crm_test
+          RB_DB_PASSWORD: routebridge-crm-test
+      - run: npm ci --no-audit --no-fund && npm run build
+        working-directory: web
+      - run: pip install -r optimizer/requirements.txt && python -m unittest discover -s optimizer -p 'test_*.py'
+      - run: pip install -r tests/requirements.txt && python contracts/check.py
+      - run: node --test extension/contract.test.mjs
+      - run: cp .env.example .env && docker compose config --quiet && docker compose up -d --build --wait
+      - run: curl --quiet --fail --retry 25 --retry-delay 2 --retry-all-errors http://127.0.0.1:4173/actuator/health
+      - run: |
+          for attempt in {1..20}; do
+            owners=$(docker compose exec -T db psql -U routebridge_migration -d routebridge -Atc "select count(*) from users where email in ('dispecer@demo.routebridge.local','ops-integration@qa.routebridge.local')")
+            if [ "$owners" = 2 ]; then break; fi
+            sleep 2
+          done
+          test "$owners" = 2
+          docker compose exec -T db psql -U routebridge_migration -d routebridge -v ON_ERROR_STOP=1 -f - < tests/source-health-fixture.sql
+          test "$(curl --quiet --output /dev/null --write-out '%{http_code}' http://127.0.0.1:4173/actuator/prometheus)" = 404
+          cat > "$RUNNER_TEMP/routebridge-psql" <<'SH'
+          #!/usr/bin/env bash
+          exec docker compose exec -T db psql -U routebridge_migration -d routebridge "$@"
+          SH
+          chmod +x "$RUNNER_TEMP/routebridge-psql"
+          echo "RB_TEST_BILLING_PSQL=$RUNNER_TEMP/routebridge-psql" >> "$GITHUB_ENV"
+      - run: python -m unittest discover -s tests -p 'test_*.py'
+        env:
+          RB_TEST_BASE: http://127.0.0.1:4173
+          RB_TEST_FRESHNESS_FIXTURES: '1'
+          RB_SECOND_OWNER: ops-integration@qa.routebridge.local
+          RB_SECOND_PASSWORD: Integration-RouteBridge-Only-2026
+      - name: Verify required administrator MFA
+        run: |
+          export RB_REQUIRE_ADMIN_MFA=true
+          export RB_MFA_KEY="$(openssl rand -base64 32)"
+          docker compose up -d --no-deps --force-recreate api
+          docker compose restart web
+          curl --quiet --fail --retry 25 --retry-delay 2 --retry-all-errors http://127.0.0.1:4173/actuator/health
+          export RB_TEST_MFA_BASE=http://127.0.0.1:4173
+          export RB_TEST_MFA_PSQL="$RB_TEST_BILLING_PSQL"
+          python -m unittest discover -s tests -p 'test_mfa.py' -v
+      - if: failure()
+        run: docker compose logs --tail=100
+      - if: always()
+        run: docker compose down
+

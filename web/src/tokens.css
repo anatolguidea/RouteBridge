@@ -1,0 +1,34 @@
+:root {
+  --ink: #17243a;
+  --ink-inverse: #f5f8ff;
+  --muted: #52627b;
+  --quiet: #65748b;
+  --masthead: #14243e;
+  --masthead-line: #34445f;
+  --canvas: #f2f5fb;
+  --rail: #f8faff;
+  --surface: #ffffff;
+  --soft: #edf2fb;
+  --line: #d6dfed;
+  --line-strong: #abbad2;
+  --action: #234adc;
+  --action-hover: #1b3ebf;
+  --action-press: #173395;
+  --action-soft: #e8eeff;
+  --focus: #3158e9;
+  --positive: #175e49;
+  --positive-soft: #e6f3ec;
+  --warning: #794712;
+  --warning-soft: #fff1d9;
+  --negative: #922d43;
+  --negative-soft: #fbeaf0;
+  --legend-water: #c7def5;
+  --font-ui: "IBM Plex Sans Variable", "Segoe UI", Arial, sans-serif;
+  --radius-control: .5rem;
+  --radius-panel: .75rem;
+  --masthead-height: 3.75rem;
+  --rail-width: 13rem;
+  --page-gutter: 2rem;
+  --duration: 150ms;
+  --ease: cubic-bezier(.2,.65,.35,1);
+}

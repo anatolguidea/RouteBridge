@@ -1,0 +1,6 @@
+source_record_id,delivery_key,delivery_date,address,locality,weight_grams,window_start,window_end,service_seconds,source_status,contact_name
+DEMO-FILE-01,main,2026-12-03,"Centru, test 1",Chișinău,13000,09:00,12:00,240,ready_for_delivery,Destinatar sintetic
+DEMO-FILE-02,main,2026-12-03,"Botanica, test 2",Chișinău,22000,11:00,15:00,240,ready_for_delivery,Destinatar sintetic
+DEMO-FILE-03,main,2026-12-03,"Buiucani, test 3",Chișinău,,13:00,17:00,240,ready_for_delivery,Destinatar sintetic
+,main,2026-12-03,"Adresă fără ID",Chișinău,1000,09:00,13:00,240,ready_for_delivery,Destinatar sintetic
+
