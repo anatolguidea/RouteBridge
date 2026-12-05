@@ -115,12 +115,17 @@ jobs:
           RB_SECOND_OWNER: ops-integration@qa.routebridge.local
           RB_SECOND_PASSWORD: Integration-RouteBridge-Only-2026
       - name: Verify offline evidence and cash in WebKit
+        timeout-minutes: 7
         run: |
           browser_tools="$RUNNER_TEMP/routebridge-browser"
           npm install --prefix "$browser_tools" --no-save --no-audit --no-fund playwright@1.58.2
-          node "$browser_tools/node_modules/playwright/cli.js" install --with-deps webkit
-          RB_TEST_BASE=http://127.0.0.1:4173 RB_PLAYWRIGHT_MODULE="$browser_tools/node_modules/playwright/index.mjs" \
-            node tests/pwa-offline-browser.mjs webkit
+          docker run --rm --init --network host --user pwuser \
+            --env RB_TEST_BASE=http://127.0.0.1:4173 \
+            --env RB_PLAYWRIGHT_MODULE=/tools/node_modules/playwright/index.mjs \
+            --mount "type=bind,src=$browser_tools,dst=/tools,readonly" \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/tests,dst=/tests,readonly" \
+            mcr.microsoft.com/playwright:v1.58.2-noble@sha256:6446946a1d9fd62d9ae501312a2d76a43ee688542b21622056a372959b65d63d \
+            node /tests/pwa-offline-browser.mjs webkit
       - name: Verify required administrator MFA
         run: |
           export RB_REQUIRE_ADMIN_MFA=true

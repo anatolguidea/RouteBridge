@@ -68,7 +68,10 @@ services:
     image: ${RB_WEB_IMAGE:?Set RB_WEB_IMAGE to a tested image digest}
     ports:
       - "127.0.0.1:${RB_PORT:?Set a unique loopback port for this environment}:8080"
-    depends_on: [api]
+    depends_on:
+      api:
+        condition: service_started
+        restart: true
     healthcheck:
       test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:8080/actuator/health"]
       interval: 5s
