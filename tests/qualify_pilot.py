@@ -112,6 +112,7 @@ def main():
     if not url.hostname or url.username is not None or url.path or url.query or url.fragment:
         parser.error('RB_PILOT_BASE must contain only the service origin')
     client = Client(os.environ['RB_PILOT_EMAIL'], os.environ['RB_PILOT_PASSWORD'], base=base)
+    client.complete_mfa()
     if client.call('/v1/session')['demo']:
         parser.error('Use a non-demo staging tenant')
     if args.command == 'crm':
