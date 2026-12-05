@@ -7,13 +7,15 @@ export type LocalEvent={id:string;scope:string;payload:EventPayload;status:'LOCA
 export type ProofKind='PHOTO'|'SIGNATURE'
 type ProofDraft={id:string;attempt:string;eventId?:string;kind:ProofKind;image:Blob}
 export type LocalProof=ProofDraft&{scope:string;savedAt:number;code?:string}
+type StoredProof=LocalProof|(Omit<LocalProof,'image'>&{bytes:ArrayBuffer;mediaType:string})
 type Metadata={key:string;profile?:Profile;routes?:Route[];date?:string;until?:number;seq?:number;device?:string}
 const routeCacheLifetime=36_000_000
 export type RouteCopy={items:Route[];receivedAt:number;cached:boolean}
 let opening:Promise<IDBDatabase>|undefined
 function database() {
   opening ??=new Promise((resolve,reject)=>{
-    const request=indexedDB.open('routebridge-offline',2)
+    // Version 3 keeps older tabs from reading proof rows saved as bytes by newer builds.
+    const request=indexedDB.open('routebridge-offline',3)
     let blocked=false
     request.onupgradeneeded=event=>{
       const db=request.result
@@ -127,8 +129,12 @@ export async function rememberAppliedEvents(p:Profile,routes:Route[]) {
 
 export async function proofsOf(p:Profile) {
   const db=await database()
-  const rows=await request(db.transaction('proofs','readonly').objectStore('proofs').index('scope').getAll(scope(p))) as LocalProof[]
-  return rows.sort((a,b)=>a.savedAt-b.savedAt)
+  const rows=await request(db.transaction('proofs','readonly').objectStore('proofs').index('scope').getAll(scope(p))) as StoredProof[]
+  return rows.sort((a,b)=>a.savedAt-b.savedAt).map(row=>{
+    if('image' in row)return row
+    const {bytes,mediaType,...proof}=row
+    return {...proof,image:new Blob([bytes],{type:mediaType})}
+  })
 }
 
 export async function saveProof(p:Profile,draft:ProofDraft) {
@@ -136,18 +142,21 @@ export async function saveProof(p:Profile,draft:ProofDraft) {
   if(!['image/jpeg','image/png'].includes(draft.image.type)||(draft.kind==='SIGNATURE'&&draft.image.type!=='image/png'))
     throw new Error('INVALID_PROOF_TYPE')
   if(draft.image.size<8||draft.image.size>maxSize)throw new Error('LOCAL_PROOF_SIZE')
+  const {image,...metadata}=draft
+  // Copy bytes before the transaction. A browser-managed File can lose its backing data.
+  const bytes=await image.arrayBuffer().catch(()=>{throw new Error('LOCAL_PROOF_READ_FAILED')})
   const db=await database(),owner=scope(p)
   const tx=db.transaction(['meta','events','proofs'],'readwrite'),complete=done(tx),store=tx.objectStore('proofs')
   const active=(await request(tx.objectStore('meta').get('active')) as Metadata|undefined)?.profile
   const event=draft.eventId?await request(tx.objectStore('events').get(draft.eventId)) as LocalEvent|undefined:undefined
-  const existing=await request(store.index('scope').getAll(owner)) as LocalProof[]
+  const existing=await request(store.index('scope').getAll(owner)) as StoredProof[]
   if(!active||scope(active)!==owner||localStorage.getItem(signedOutKey))throw new Error('OFFLINE_SCOPE_CHANGED')
   if(draft.eventId&&(!event||event.scope!==owner||event.payload.attempt_id!==draft.attempt))throw new Error('LOCAL_PROOF_EVENT_MISSING')
   if(existing.some(item=>item.id===draft.id)){await complete;return}
   if(existing.filter(item=>item.attempt===draft.attempt).length>=4)throw new Error('PROOF_LIMIT')
-  if(existing.length>=100||existing.reduce((total,item)=>total+item.image.size,0)+draft.image.size>50*1024**2)
+  if(existing.length>=100||existing.reduce((total,item)=>total+('image' in item?item.image.size:item.bytes.byteLength),0)+bytes.byteLength>50*1024**2)
     throw new Error('LOCAL_PROOF_LIMIT')
-  store.add({...draft,scope:owner,savedAt:Date.now()} satisfies LocalProof)
+  store.add({...metadata,bytes,mediaType:image.type,scope:owner,savedAt:Date.now()} satisfies StoredProof)
   try {await complete}
   catch(error) {
     if(error instanceof DOMException&&error.name==='QuotaExceededError')throw new Error('LOCAL_PROOF_LIMIT')
@@ -157,7 +166,7 @@ export async function saveProof(p:Profile,draft:ProofDraft) {
 
 export async function changeLocalProof(p:Profile,id:string,action:'REMOVE'|'RETRY'|'BLOCK',code?:string) {
   const db=await database(),tx=db.transaction('proofs','readwrite'),complete=done(tx),store=tx.objectStore('proofs')
-  const entry=await request(store.get(id)) as LocalProof|undefined
+  const entry=await request(store.get(id)) as StoredProof|undefined
   if(entry?.scope===scope(p)) {
     if(action==='REMOVE')store.delete(id)
     else store.put({...entry,code:action==='BLOCK'?code:undefined})

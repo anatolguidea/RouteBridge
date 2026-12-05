@@ -103,9 +103,9 @@ export function ProofButton({attempt,reconciliation,capture,allowSignature=false
     }finally{setBusy(false)}
   }
   function pickPhoto(e:ChangeEvent<HTMLInputElement>) {
-    const image=e.target.files?.[0]
-    e.target.value=''
-    if(image)void send('PHOTO',()=>({id:crypto.randomUUID(),image}))
+    const picker=e.currentTarget
+    const image=picker.files?.[0]
+    if(image)void send('PHOTO',()=>({id:crypto.randomUUID(),image})).finally(()=>{picker.value=''})
   }
   function close() {
     if(busy)return
