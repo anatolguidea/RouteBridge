@@ -8,6 +8,7 @@ ARG VITE_DEMO_LOGIN=false
 RUN npm run build
 
 FROM nginx:1.30.8-alpine@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3
+RUN apk upgrade --no-cache
 ENV RB_INGRESS_PROXY_IP=127.0.0.1 NGINX_ENVSUBST_FILTER=^RB_INGRESS_PROXY_IP$
 COPY infra/nginx.conf /etc/nginx/templates/default.conf.template
 COPY --from=build /src/dist /usr/share/nginx/html

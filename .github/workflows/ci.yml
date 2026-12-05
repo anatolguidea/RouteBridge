@@ -137,6 +137,23 @@ jobs:
           export RB_TEST_MFA_BASE=http://127.0.0.1:4173
           export RB_TEST_MFA_PSQL="$RB_TEST_BILLING_PSQL"
           python -m unittest discover -s tests -p 'test_mfa.py' -v
+      - name: Check packages in the built runtime images
+        timeout-minutes: 5
+        run: |
+          images=()
+          for service in api optimizer web; do
+            image=$(docker compose images -q "$service")
+            test -n "$image"
+            printf '%s: %s\n' "$service" "$image"
+            images+=(--image "$image")
+          done
+          status=0
+          python infra/security-check.py images "${images[@]}" || status=$?
+          if [ "$status" -eq 1 ]; then
+            echo '::warning::OSV reported advisories in runtime image packages. Review the image scan before release.'
+          else
+            exit "$status"
+          fi
       - if: failure()
         run: docker compose logs --tail=100
       - if: always()
