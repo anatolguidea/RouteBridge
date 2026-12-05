@@ -3,7 +3,7 @@ import {Camera,Check,Clock3,CloudOff,Download,LogOut,MapPin,Navigation,Package,P
 import {api,dateToday,displayTime,money,post,safeLinkPhone} from './api'
 import {Brand,DateControl,LanguageSelect} from './Brand'
 import {Dialog,Empty,Failure,Loading} from './components'
-import {label,useLanguage,type Language} from './i18n'
+import {label,savedOnPhone,useLanguage,type Language} from './i18n'
 import {cachedRoutes,changeLocalProof,enqueue,eventsOf,flush,proofsOf,rememberAppliedEvents,routeCopyExpired,routeCopyExpiresAt,saveRoutes,
   type EventType,type LocalEvent,type LocalProof,type RouteCopy} from './offline'
 import type {CollectedPayment,PaymentMethod,Profile,Route,Stop} from './types'
@@ -160,7 +160,7 @@ export function Courier({profile,onLogout,onTenant,language,onLanguage}:{profile
         const code=(stop.reconciled_event_id?undefined:event?.code)||stop.route_issue
         const status=removed(stop)&&!stop.attempt_outcome?label('STOP_INACTIVE',l):
           code?l('Necesită verificare','Требует проверки')+' · '+label(code,l):
-          event?.status==='LOCAL'?label(event.payload.type.toLowerCase(),l)+' · '+l('Salvat pe telefon','Сохранено на устройстве'):
+          event?.status==='LOCAL'?label(event.payload.type.toLowerCase(),l)+' · '+l(...savedOnPhone):
           label(stop.attempt_outcome||(event?.status==='ACCEPTED'?event.payload.type.toLowerCase():
             stop.eligibility_state==='ready'?'pending':stop.eligibility_state),l)
         return {status,visit:canVisit(route,stop,event)}
@@ -195,11 +195,11 @@ export function Courier({profile,onLogout,onTenant,language,onLanguage}:{profile
       {started&&<p className="stop-window" role="status"><Clock3 size={16} aria-hidden="true"/>
         {l('Serviciu început la','Обслуживание началось в')}{' '}
         <time dateTime={started}>{displayTime(started,locale,timerZone)}</time>
-        {!stop.service_started_at&&localStart?.status==='LOCAL'&&' · '+l('Salvat pe telefon','Сохранено на устройстве')}
+        {!stop.service_started_at&&localStart?.status==='LOCAL'&&' · '+l(...savedOnPhone)}
       </p>}
       {!removed(stop)&&stop.cod_minor!==null&&stop.cod_minor>0&&<p className="cash-due">{l('Ramburs','Наложенный платёж')} <strong>{money(stop.cod_minor,locale,stop.currency||'MDL')}</strong></p>}
       {(localEvent||stop.attempt_outcome||code||removed(stop))&&<p className={'stop-state '+(code?'needs-review':'')}>
-        {stop.cargo_status==='RETURNED'?label('CARGO_RETURNED',l):removed(stop)&&!stop.attempt_outcome?label('STOP_INACTIVE',l):localEvent?.status==='LOCAL'?l('Salvat pe telefon','Сохранено на устройстве'):
+        {stop.cargo_status==='RETURNED'?label('CARGO_RETURNED',l):removed(stop)&&!stop.attempt_outcome?label('STOP_INACTIVE',l):localEvent?.status==='LOCAL'?l(...savedOnPhone):
           applied?label(stop.attempt_outcome||'APPLIED',l):localEvent?.status==='ACCEPTED'?l('Sincronizat','Синхронизировано'):
           code?l('Necesită reconciliere','Требуется сверка'):label(stop.attempt_outcome||'pending',l)}
         {code&&' · '+label(code,l)}
@@ -314,7 +314,7 @@ export function Courier({profile,onLogout,onTenant,language,onLanguage}:{profile
                 const event=stopEvent(route,stop)
                 const state=stop.cargo_status==='RETURNED'?label('CARGO_RETURNED',l):
                   stop.reconciled_event_id?label(stop.attempt_outcome||'APPLIED',l):
-                  removed(stop)&&!stop.attempt_outcome?label('STOP_INACTIVE',l):event?.status==='LOCAL'?l('Salvat pe telefon','Сохранено на устройстве'):
+                  removed(stop)&&!stop.attempt_outcome?label('STOP_INACTIVE',l):event?.status==='LOCAL'?l(...savedOnPhone):
                   event?.status==='ACCEPTED'?l('Sincronizat','Синхронизировано'):
                   stop.route_issue||event?.code?l('Necesită verificare','Требует проверки'):
                   stop.attempt_outcome?label(stop.attempt_outcome,l):displayTime(stop.eta,locale,route.timezone||profile.timezone)

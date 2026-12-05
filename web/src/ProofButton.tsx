@@ -2,7 +2,7 @@ import {useId,useRef,useState,type ChangeEvent,type PointerEvent} from 'react'
 import {Camera,PenLine,Shield} from 'lucide-react'
 import {api,post,useQuery} from './api'
 import {Dialog,Empty,Failure,Loading} from './components'
-import {label,useLanguage} from './i18n'
+import {label,savedOnPhone,useLanguage} from './i18n'
 import {saveProof,type LocalEvent,type LocalProof,type ProofKind} from './offline'
 import type {Profile} from './types'
 import {ScopedDownload} from './ScopedDownload'
@@ -141,7 +141,7 @@ export function ProofButton({attempt,reconciliation,capture,allowSignature=false
       {erasureQueued&&<p className="notice good" role="status">{l('Acces retras. Fișierul va fi șters.','Доступ закрыт. Файл будет удалён.')}</p>}
       {!!files.length&&<ul className="plain-list proof-items" aria-label={l('Dovezi pe telefon','Подтверждения на телефоне')}>
         {files.map(item=><li key={item.id}><strong>{item.kind==='SIGNATURE'?l('Semnătură','Подпись'):l('Fotografie','Фото')}</strong>
-          <span>{item.code?label(item.code,l):l('Salvată pe telefon','Сохранено на телефоне')}</span></li>)}
+          <span>{item.code?label(item.code,l):l(...savedOnPhone)}</span></li>)}
       </ul>}
       {serverReadable&&data.loading&&!data.data?<Loading/>:serverReadable&&data.data?.items.length?<ul className="plain-list proof-items">
         {data.data.items.map(item=><li key={item.id} className={manage?'proof-retention-item':undefined}>

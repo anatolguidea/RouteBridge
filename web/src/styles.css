@@ -623,6 +623,7 @@ tbody tr:hover td { background:#f9fbff }
   .login-map img { object-position:center 48% }
 }
 @media(max-width:430px) {
+  .crm-review-fields>div { grid-template-columns:minmax(0,1fr);row-gap:.45rem }
   .connections-panel .section-title { flex-wrap:wrap }
   .map-frame { height:315px }
   .map-frame.compact { height:240px }

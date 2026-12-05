@@ -34,7 +34,7 @@ final class CrmProfile {
         for (int page=1;page<=40;page++) {
             var response=amo(connection,"GET","/api/v4/leads/custom_fields?limit=100&page="+page,null);
             var items=response.path("_embedded").path("custom_fields");
-            if (!items.isArray() && !response.isEmpty()) throw Problem.bad("CRM_SCHEMA_NOT_AVAILABLE");
+            if (!items.isArray() && !response.isNull()) throw Problem.bad("CRM_SCHEMA_NOT_AVAILABLE");
             items.forEach(fields::add);
             if (!response.path("_links").has("next")) return fields;
         }
@@ -47,7 +47,7 @@ final class CrmProfile {
                 "id","name","sort",true);
         }
         var response=amo(c,"GET","/api/v4/leads/pipelines",null);
-        if (response.isObject() && response.isEmpty()) return List.of();
+        if (response.isNull()) return List.of();
         return catalog(catalogRows(response.path("_embedded").path("pipelines")),"id","name","sort",true);
     }
 
@@ -63,7 +63,7 @@ final class CrmProfile {
             return catalog(rows,"STATUS_ID","NAME","SORT",false);
         }
         var response=amo(c,"GET","/api/v4/leads/pipelines/"+pipeline,null);
-        if (response.isObject() && response.isEmpty()) throw Problem.missing("CRM_PIPELINE_NOT_VISIBLE");
+        if (response.isNull()) throw Problem.missing("CRM_PIPELINE_NOT_VISIBLE");
         if (!pipeline.equals(response.path("id").asText())) throw Problem.unavailable("CRM_CATALOG_INVALID");
         var rows=catalogRows(response.path("_embedded").path("statuses"));
         for (var row:rows) {
@@ -80,12 +80,8 @@ final class CrmProfile {
             request.put("start",start);
             var response=bitrix(c,method,request);
             records.addAll(catalogRows(response.at(pointer)));
-            var next=response.path("next");
-            if (next.isMissingNode() || next.isNull()) return records;
-            int cursor=next.asInt(-1);
-            if (cursor<=start || !(next.isIntegralNumber() && next.canConvertToInt()
-                || next.isTextual() && next.textValue().matches("[0-9]+")))
-                throw Problem.unavailable("CRM_CATALOG_INVALID");
+            Integer cursor=bitrixNext(response,start);
+            if (cursor==null) return records;
             start=cursor;
         }
         throw Problem.bad("CRM_CATALOG_PAGE_LIMIT");
@@ -94,6 +90,17 @@ final class CrmProfile {
     private static List<JsonNode> catalogRows(JsonNode rows) {
         if (!rows.isArray()) throw Problem.unavailable("CRM_CATALOG_INVALID");
         return list(rows);
+    }
+
+    private static Integer bitrixNext(JsonNode response,int start) {
+        var next=response.path("next");
+        if (next.isMissingNode() || next.isNull()) return null;
+        if (next.isIntegralNumber() && next.canConvertToInt() && next.intValue()>start) return next.intValue();
+        if (next.isTextual() && next.textValue().matches("[0-9]{1,10}")) {
+            long offset=Long.parseLong(next.textValue());
+            if (offset>start && offset<=Integer.MAX_VALUE) return (int)offset;
+        }
+        throw Problem.unavailable("INVALID_BITRIX_CURSOR");
     }
 
     private static List<CatalogOption> catalog(List<JsonNode> rows,String idKey,String nameKey,String sortKey,boolean numericIds) {
@@ -153,6 +160,24 @@ final class CrmProfile {
         return account.path("id").asText();
     }
 
+    JsonNode exchangeAmoCode(String host,JsonNode input) {
+        var credentials=db.json.createObjectNode();
+        for (String field:List.of("client_id","client_secret","redirect_uri"))
+            credentials.put(field,Problem.text(input,field,8192));
+        var request=credentials.deepCopy().put("grant_type","authorization_code")
+            .put("code",Problem.text(input,"authorization_code",8192));
+        JsonNode tokens;
+        try {
+            tokens=transport.call("AMOCRM",host,"POST","/oauth2/access_token",request,null,
+                credentials.path("client_id").asText());
+        } catch (Problem error) {
+            if (error.status==400 || error.status==401) throw Problem.bad("CRM_OAUTH_CODE_REJECTED");
+            throw error;
+        }
+        return credentials.put("access_token",Problem.text(tokens,"access_token",8192))
+            .put("refresh_token",Problem.text(tokens,"refresh_token",8192));
+    }
+
     Page page(Connection connection,int cursor) {
         return page(connection,cursor,null);
     }
@@ -171,14 +196,13 @@ final class CrmProfile {
             JsonNode data=bitrix(connection,"crm.item.list",request);
             JsonNode items=data.path("result").path("items");
             if (!items.isArray()) throw Problem.unavailable("INVALID_BITRIX_PAGE");
-            JsonNode next=data.path("next");
-            return new Page(list(items),next.isNumber()?next.asInt():null);
+            return new Page(list(items),bitrixNext(data,cursor));
         }
         int page=Math.max(1,cursor);
         String filter=pipeline==null?"":"&filter%5Bpipeline_id%5D%5B0%5D="+pipeline;
         JsonNode response=amo(connection,"GET","/api/v4/leads?limit=100&order%5Bid%5D=asc&with=contacts&page="+page+filter,null);
         JsonNode items=response.path("_embedded").path("leads");
-        if (!items.isArray() && !response.isEmpty()) throw Problem.unavailable("INVALID_AMOCRM_PAGE");
+        if (!items.isArray() && !response.isNull()) throw Problem.unavailable("INVALID_AMOCRM_PAGE");
         return new Page(list(items),response.path("_links").has("next")?page+1:null);
     }
 
@@ -187,7 +211,7 @@ final class CrmProfile {
         JsonNode item=bitrix(connection)
             ? bitrix(connection,"crm.item.get",Map.of("entityTypeId",2,"id",key)).path("result").path("item")
             : amo(connection,"GET","/api/v4/leads/"+key+"?with=contacts",null);
-        if (!bitrix(connection) && item.isObject() && item.isEmpty()) throw Problem.missing("CRM_OBJECT_NOT_VISIBLE");
+        if (!bitrix(connection) && item.isNull()) throw Problem.missing("CRM_OBJECT_NOT_VISIBLE");
         if (!id.equals(item.path("id").asText())) throw Problem.unavailable("CRM_OBJECT_ID_MISMATCH");
         return item;
     }
@@ -366,16 +390,7 @@ final class CrmProfile {
         JsonNode credential=transport.open(c.id,c.encrypted);
         String secret=Problem.text(credential,"webhook",260);
         if (!Pattern.matches("[1-9][0-9]{0,17}/[A-Za-z0-9]{8,150}",secret)) throw Problem.bad("INVALID_BITRIX_CREDENTIAL");
-        JsonNode response=transport.call(c.provider,c.host,"POST","/rest/"+secret+"/"+method+".json",db.tree(params),null);
-        if (response.has("error")) {
-            String error=response.path("error").asText();
-            if (Set.of("expired_token","INVALID_CREDENTIALS","NO_AUTH_FOUND").contains(error)) throw new Problem(401,"CRM_REAUTH_REQUIRED",Map.of());
-            if (Set.of("ACCESS_DENIED","insufficient_scope","REST_API_ACCESS_DENIED").contains(error))
-                throw new Problem(403,"CRM_PERMISSION_LOST",Map.of());
-            if (Set.of("NOT_FOUND","CRM_ITEM_NOT_FOUND").contains(error)) throw Problem.missing("CRM_OBJECT_NOT_VISIBLE");
-            throw Problem.bad("BITRIX_REQUEST_REJECTED");
-        }
-        return response;
+        return transport.call(c.provider,c.host,"POST","/rest/"+secret+"/"+method+".json",db.tree(params),null);
     }
 
     private JsonNode amo(Connection c,String method,String path,JsonNode body) {

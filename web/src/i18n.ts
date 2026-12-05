@@ -3,6 +3,7 @@ import {ApiError} from './api'
 export type Language='ro'|'ru'
 export type L=(ro:string,ru:string)=>string
 export const LanguageContext=createContext<Language>('ro')
+export const savedOnPhone=['Salvat pe telefon','Сохранено на телефоне'] as const
 export function useLanguage() {
   const lang=useContext(LanguageContext)
   const l:L=(ro,ru)=>lang==='ru'?ru:ro
@@ -11,6 +12,11 @@ export function useLanguage() {
 const labels:Record<string,[string,string]>={
  PLANS_NOT_COMPARABLE:['Planurile folosesc date sau selecții diferite.','В планах разные данные или подборки.'],
  INVALID_MAPPING:['Verifică formatul JSON al mapării.','Проверьте формат JSON сопоставления.'],
+ INVALID_EXTENSION_ORIGIN:['Originea importului din extensie este invalidă. Pregătește lotul din nou.','Адрес источника расширения недействителен. Подготовьте пакет заново.'],
+ INVALID_BITRIX_CURSOR:['Bitrix24 a trimis paginarea incompletă. Reia sincronizarea după verificarea portalului.','Bitrix24 вернул некорректный указатель страницы. Проверьте портал и повторите синхронизацию.'],
+ CRM_INVALID_RESPONSE:['CRM a trimis un răspuns incomplet. Verifică sursa și reîncearcă.','CRM вернула неполный ответ. Проверьте источник и повторите попытку.'],
+ CRM_OAUTH_CODE_REJECTED:['amoCRM a refuzat codul. Verifică integrarea și adresa de redirecționare, apoi generează un cod nou.','amoCRM отклонила код. Проверьте интеграцию и адрес перенаправления, затем получите новый код.'],
+ AMBIGUOUS_CRM_CREDENTIALS:['Trimite un cod de autorizare sau tokenurile existente.','Укажите код авторизации или существующие токены.'],
  INVALID_CRM_PIPELINE:['Introdu ID-ul numeric al fluxului CRM.','Введите числовой ID воронки CRM.'],
  INVALID_STATUS_RULE:['Completează cel puțin o etapă eligibilă. Folosește coduri distincte pentru eligibilitate și anulare.',
   'Укажите хотя бы один этап для импорта. Для импорта и отмены используйте разные коды.'],

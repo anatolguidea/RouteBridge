@@ -1,0 +1,72 @@
+name: RouteBridge release images
+on:
+  workflow_dispatch:
+    inputs:
+      map_style_url:
+        description: HTTPS MapLibre style used by this release
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+  packages: write
+
+jobs:
+  images:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      MAP_STYLE_URL: ${{ inputs.map_style_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require successful CI and validate the map configuration
+        run: |
+          count=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&status=success&event=push" --jq .total_count)
+          test "$count" -gt 0
+          python3 - <<'PY'
+          import os
+          from urllib.parse import urlsplit
+          url = urlsplit(os.environ['MAP_STYLE_URL'])
+          if url.scheme != 'https' or not url.hostname or url.username is not None or url.fragment:
+              raise SystemExit('Enter an HTTPS style URL without embedded credentials or a fragment')
+          PY
+      - name: Build and publish release images
+        run: |
+          set -euo pipefail
+          registry="ghcr.io/${GITHUB_REPOSITORY,,}"
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for component in api optimizer web; do
+            case "$component" in
+              api) dockerfile=backend/Dockerfile ;;
+              *) dockerfile="$component/Dockerfile" ;;
+            esac
+            args=()
+            if [[ "$component" == web ]]; then
+              args+=(--build-arg VITE_DEMO_LOGIN=false --build-arg "VITE_MAP_STYLE_URL=$MAP_STYLE_URL")
+            fi
+            docker buildx build --push --platform linux/amd64 -f "$dockerfile" "${args[@]}" \
+              -t "$registry-$component:$GITHUB_SHA" --metadata-file "$RUNNER_TEMP/routebridge-$component.json" .
+          done
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          registry = 'ghcr.io/' + os.environ['GITHUB_REPOSITORY'].lower()
+          temporary = Path(os.environ['RUNNER_TEMP'])
+          rows = []
+          for component in ('api', 'optimizer', 'web'):
+              metadata = json.loads((temporary / f'routebridge-{component}.json').read_text())
+              digest = metadata['containerimage.digest']
+              rows.append(f'RB_{component.upper()}_IMAGE={registry}-{component}@{digest}')
+          (temporary / 'routebridge-release.env').write_text('\n'.join(rows) + '\n')
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+              summary.write('### RouteBridge release\n\n```dotenv\n' + '\n'.join(rows) + '\n```\n')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: routebridge-release-${{ github.sha }}
+          path: ${{ runner.temp }}/routebridge-release.env
+          if-no-files-found: error

@@ -4,6 +4,22 @@
 
 Aplicația web și PWA rulează în același domeniu cu API-ul. Serverul verifică rolul și apartenența la firmă, iar DB folosește chei străine compuse cu `tenant_id`. Workerul de optimizare primește intervale, cantități, costuri și matrice. Secretele de CRM rămân în aplicația server.
 
+## Staging și producție
+
+`RouteBridge release images` construiește imaginile API, solver și web pentru Linux amd64 dintr-un commit `main` cu CI verde. Introdu URL-ul HTTPS al stilului MapLibre și preia referințele `RB_API_IMAGE`, `RB_OPTIMIZER_IMAGE`, `RB_WEB_IMAGE` cu digest din artefactul rulării. Testează aceste imagini în staging și folosește aceleași referințe la promovare. [Workflow de release](../.github/workflows/release.yml)
+
+Pregătește câte un fișier de configurare protejat pentru staging și producție cu variabilele din `compose.release.yml`. Folosește o bază PostgreSQL/PostGIS și un rol de runtime distincte per mediu. Configurează SSL și verificarea certificatului PostgreSQL în URL-ul JDBC conform furnizorului. Administratorul bazei instalează PostGIS și acordă rolului de runtime acces la schemă și la tabelele create de rolul de migrare. Containerul de migrare se încheie înainte de pornirea API-ului. Rolul de runtime rămâne activ în API. [Configurarea de release](../compose.release.yml) · [Modelul de granturi](../infra/init-db.sh)
+
+Folosește domenii HTTPS și porturi loopback distincte. Proxy-ul TLS direcționează traficul web și `/callbacks/` către `127.0.0.1:RB_PORT`. Exclude calea de callback și parametrii sensibili din jurnalele proxy-ului. Configurează URL-urile private pentru OSRM și geocoder, versiunea grafului, domeniile CRM autorizate, secretele MFA și CRM și colectorul Prometheus pe rețeaua internă. Demonstrația este dezactivată, cookie-ul este Secure și MFA administrativ este obligatoriu în această configurație.
+
+```sh
+docker compose --env-file /cale/privata/routebridge-staging.env -f compose.release.yml -p routebridge-staging config --quiet
+docker compose --env-file /cale/privata/routebridge-staging.env -f compose.release.yml -p routebridge-staging pull
+docker compose --env-file /cale/privata/routebridge-staging.env -f compose.release.yml -p routebridge-staging up -d --wait
+```
+
+Verifică `/actuator/health` prin domeniul public, apoi autentificarea, MFA, importul și o rută de test. Confirmă alerta de probă. Dacă ai folosit variabilele `RB_BOOTSTRAP_*` la prima instalare, șterge-le din configurația protejată după înrolarea proprietarului și recreează containerul API. Execuția depinde de păstrarea volumului privat `proofs`. Include volumul și cheile în exercițiul de restaurare. Păstrează digesturile versiunii precedente și testează compatibilitatea cu migrația înainte de a reveni la ele. [Procedura de recuperare](#copii-și-restaurare)
+
 Planurile folosesc o zi și un depozit, cu întoarcere la depozit. Un curier și un vehicul pot avea câte o tură activă pe zi. Greutățile sunt în grame, volumele în centimetri cubi, distanțele în metri și duratele în secunde. Costul estimat este exprimat ca sumă în unități minore înmulțite cu 3.000. Plata încasată ține de registrul operațional, cu sume întregi în unități minore.
 
 Coada persistă tipul, tentativa, disponibilitatea, lease-ul și generația revendicării. CRM și optimizarea au lucrători separați de tratarea cererilor. Pentru diagnostic, urmărește stările din Sincronizare și Planificare, identificatorii joburilor și `/actuator/health`. Configurația locală dezactivează jurnalizarea URL-urilor care pot conține secrete de callback.
@@ -42,7 +58,7 @@ Configurează calea de callback pe domeniul HTTPS al instalației. Pentru Bitrix
 
 Callbackul primește `202` după salvarea semnalului. Inbox-ul păstrează amprenta și identificatorii relevanți. Workerul recitește comenzile indicate, iar schimbările de contact și loturile care depășesc pragul de citire punctuală pornesc o scanare completă. Evenimentele sosite în timpul scanării rămân disponibile pentru următorul job. Dacă sursa încă așteaptă o mapare, semnalele rămân în inbox până la prima sincronizare. Citirile punctuale păstrează separat momentul ultimei scanări complete. Semnalele finalizate expiră după șapte zile.
 
-Sincronizarea salvează fiecare pagină și cursorul ei în aceeași tranzacție. La reluare începe de la următoarea pagină neconfirmată. După a doua scanare, comenzile încă active în RouteBridge și absente din acea scanare sunt recitite individual. O comandă inaccesibilă este semnalată pentru verificare. Pentru amoCRM, furnizează la reautorizare un token de acces valabil al aceluiași cont. Rotația salvează perechea de tokenuri într-o tranzacție proprie, înainte de a relua cererea. [Documentația amoCRM OAuth](https://www.amocrm.ru/developers/content/oauth/step-by-step)
+Sincronizarea salvează fiecare pagină și cursorul ei în aceeași tranzacție. La reluare începe de la următoarea pagină neconfirmată. După a doua scanare, comenzile încă active în RouteBridge și absente din acea scanare sunt recitite individual. O comandă inaccesibilă este semnalată pentru verificare. Pentru amoCRM, poți introduce tokenurile existente sau alege **Cod din integrarea amoCRM** și furniza codul, Client ID, Client secret și Redirect URI înregistrat exact în integrare. Backendul schimbă codul pe perechea de tokenuri, verifică identitatea contului și stochează perechea criptat. La reautorizare verifică același cont. Rotația persistă perechea într-o tranzacție proprie înainte de reluarea cererii. [Documentația amoCRM OAuth](https://www.amocrm.ru/developers/content/oauth/step-by-step)
 
 Toți workerii instalației folosesc același buget PostgreSQL. Pentru Bitrix24, RouteBridge lasă 750 ms între cererile către același domeniu și suspendă separat metoda unui webhook când furnizorul raportează cel puțin 360 de secunde cumulate. Pentru amoCRM, intervalul minim este de 34 ms pe cont și de 200 ms pe integrație. Credențialele fără `Client ID` folosesc un buget comun cu interval de o secundă. Configurează domeniul canonic al portalului pe fiecare conexiune. [Limitele Bitrix24](https://apidocs.bitrix24.com/limits.html) · [Limitele amoCRM](https://www.amocrm.ru/developers/content/api/recommendations)
 
@@ -345,4 +361,24 @@ Planifică exerciții periodice la volumul pilotului. Copia logică acoperă mom
 Evenimentele locale rămân asociate firmei, contului și dispozitivului. Sistemul de operare sau browserul poate elimina stocarea locală. Verifică acest caz pe dispozitivele pilot și păstrează procedura de reconciliere cu dispecerul. [Expirarea copiei și sincronizarea rezultatelor](#expirarea-copiei-și-sincronizarea-rezultatelor)
 
 Pentru staging și producție folosește TLS, chei diferite, baze separate, copii criptate, domenii CRM aprobate și audit de acces. Stabilește retenția, procedura de ștergere și contractele cu furnizorii în funcție de pilot. Verificarea bazei pe două firme este inclusă în testul local. Verificarea rolului de migrare și a izolării nivelului de rețea se repetă pe configurația utilizată în producție.
+
+## Importul asistat din extensie
+
+1. Deschide lista CRM în Chrome sau Edge. Apasă **Citește tabelele afișate**, alege tabelul și mapează ID-ul stabil, adresa și data livrării. Dacă o comandă are mai multe livrări, mapează și cheia livrării.
+2. Introdu originea HTTPS a instalației RouteBridge și apasă **Pregătește importul**. Extensia verifică din nou tabelul. Dacă datele ori structura s-au schimbat, cere recitirea și o nouă confirmare.
+3. Deschide RouteBridge, autentifică-te în firma corectă și deschide **Importă livrări**. Redeschide extensia și apasă **Trimite în fila activă**, apoi previzualizează și confirmă importul în aplicație. Lotul pregătit este disponibil 15 minute în sesiunea browserului. Sursa din dialog este originea site-ului citit, iar ID-urile sunt deduplicate în cadrul sursei și firmei.
+
+Acoperirea se referă la tabelul afișat. Pentru pagini virtualizate și tabele paginate folosește profilul API verificat sau un export complet al furnizorului. Când Bitrix24 ori amoCRM sincronizează deja aceeași comandă, verifică potrivirile între surse înainte de planificare. Dacă folosești exporturi CSV și import direct pentru aceeași listă, reconciliază loturile istorice deoarece CSV-ul obișnuit folosește sursa comună de fișiere. [Permisiunile extensiei](https://developer.chrome.com/docs/extensions/develop/concepts/declare-permissions)
+
+## Calificarea pilotului
+
+Pe staging, pregătește un CSV autorizat cu `source_record_id,classification` pentru întreaga selecție accesibilă contului CRM. Cu o conexiune citire-only și mapare deja activate, utilitarul pornește sincronizarea și compară domeniul, ID-urile, clasificările și eventualele duplicate. Pentru eșantionul geografic pregătește minimum 500 de rânduri `delivery_id,segment,lat,lon,radius_m`, unde coordonatele sunt referința verificată și raza este toleranța stabilită pentru fiecare adresă. Utilitarul măsoară răspunsurile aplicației pe segmente și latența p95. Potrivirea în rază și indicatorul furnizorului pentru numărul imobilului se raportează distinct. Adresele ambigue și acuratețea intrării se revizuiesc și manual.
+
+```sh
+python tests/qualify_pilot.py crm UUID_CONEXIUNE /cale/privata/referinta-crm.csv
+python tests/qualify_pilot.py addresses /cale/privata/referinta-adrese.csv
+python tests/verify_osrm.py --stops 200 --vehicles 10 --solver-seconds 30
+```
+
+Configurează `RB_PILOT_BASE`, `RB_PILOT_EMAIL`, `RB_PILOT_PASSWORD` în mediul de lucru autorizat. Proba OSRM folosește `RB_TEST_BASE`, `RB_OSRM_TEST_URL`, `RB_ROAD_OWNER` și `RB_ROAD_PASSWORD` și creează date sintetice în firma de staging dedicată. Repetă benchmarkul la 50, 100 și 200 de opriri, apoi califică scrierea CRM pe un câmp logistic dintr-un lot controlat și verifică recitirea și automatizările. În Bitrix24, mutarea între categorii are propriul eveniment, disponibil prin aplicație. Pentru profilul asistat cu webhook, scanarea periodică verifică și ieșirile dintre categorii. [Evenimente Bitrix24](https://apidocs.bitrix24.com/api-reference/crm/deals/events/index.html) · [API amoCRM](https://www.amocrm.ru/developers/content/crm_platform/leads-api)
 

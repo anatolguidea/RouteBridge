@@ -103,6 +103,19 @@ paths:
         '200': {description: Sursele fără secrete}
     post:
       summary: Creează o sursă API, Bitrix24 sau amoCRM
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - {$ref: '#/components/schemas/CrmCredentials'}
+                - type: object
+                  required: [provider, name]
+                  properties:
+                    provider: {enum: [API, BITRIX24, AMOCRM]}
+                    name: {type: string, maxLength: 100}
+                    domain: {type: string, maxLength: 190, description: Domeniul aprobat pentru Bitrix24 sau amoCRM}
       responses:
         '200': {description: ID și cheia API sau calea callback afișată o singură dată}
         '402': {$ref: '#/components/responses/Problem'}
@@ -175,6 +188,11 @@ paths:
     parameters: [{$ref: '#/components/parameters/Id'}]
     post:
       summary: Reautorizează același cont CRM
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CrmCredentials'}
       responses:
         '200': {description: ID-ul conexiunii păstrate}
         '401': {$ref: '#/components/responses/Problem'}
@@ -1815,6 +1833,17 @@ components:
                     source_value: {}
                     normalized_value: {}
                     transform: {enum: [DELIVERY_DATE, INTEGER, LOCAL_TIME, TRIM_TEXT]}
+    CrmCredentials:
+      type: object
+      description: Pentru Bitrix24 trimite webhook. Pentru amoCRM trimite fie codul cu toate datele integrării, fie tokenul de acces și datele de refresh când sunt disponibile.
+      properties:
+        webhook: {type: string, writeOnly: true}
+        authorization_code: {type: string, writeOnly: true}
+        access_token: {type: string, writeOnly: true}
+        refresh_token: {type: string, writeOnly: true}
+        client_id: {type: string}
+        client_secret: {type: string, writeOnly: true}
+        redirect_uri: {type: string, format: uri}
   requestBodies:
     FileImport:
       required: true
@@ -1829,6 +1858,7 @@ components:
               sheet: {type: integer, minimum: 0, default: 0}
               mapping: {type: string, description: Obiect JSON cu numele coloanelor}
               template_id: {type: string, format: uuid, description: Când este furnizat se folosesc configurația și maparea șablonului}
+              extension_origin: {type: string, maxLength: 250, description: Originea HTTP sau HTTPS citită de extensie. Identifică sursa de import în cadrul firmei.}
   responses:
     CrmCatalog:
       description: Nume și identificatori stabili din CRM în ordinea furnizorului

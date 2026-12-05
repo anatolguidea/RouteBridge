@@ -74,7 +74,7 @@ class CrmRecoveryTest {
         var source=source("BITRIX24",BITRIX,"{\"webhook\":\"1/fixture008\"}");
         String callback=callbackPath(source,"fixture-app-token");
         String form="auth%5Bdomain%5D="+BITRIX+"&auth%5Bapplication_token%5D=fixture-app-token"
-            +"&event=ONCRMDEALUPDATE&data%5BFIELDS%5D%5BID%5D=42&data%5BFIELDS%5D%5BSTAGE_ID%5D=READY";
+            +"&event=ONCRMDEALMOVETOCATEGORY&data%5BFIELDS%5D%5BID%5D=42&data%5BFIELDS%5D%5BSTAGE_ID%5D=READY";
         http.perform(post(callback).contentType(MediaType.APPLICATION_FORM_URLENCODED)
             .content(form.replace("fixture-app-token","fixture-invalid"))).andExpect(status().isForbidden());
         http.perform(post(callback).contentType(MediaType.APPLICATION_FORM_URLENCODED)
@@ -296,7 +296,9 @@ class CrmRecoveryTest {
         assertEquals("READY",connection(source).get("status"));
         assertNotNull(connection(source).get("last_success_at"));
 
-        doAnswer(invocation->db.read("{\"error\":\"REST_API_ACCESS_DENIED\"}"))
+        var parser=new CrmTransport(db,budget,BITRIX,"");
+        doAnswer(invocation->parser.response(CrmBudget.request("BITRIX24",BITRIX,REST+"crm.item.fields.json",null),
+            response(400,"{\"error\":\"REST_API_ACCESS_DENIED\"}")))
             .when(transport).call(eq("BITRIX24"),eq(BITRIX),eq("POST"),eq(REST+"crm.item.fields.json"),any(),isNull());
         var denied=awaitState(source,crm.enqueue(source.tenant,source.id,"permission-removed"),"FAILED");
         assertEquals("CRM_PERMISSION_LOST",denied.get("error_code"));
@@ -686,7 +688,7 @@ class CrmRecoveryTest {
                 return db.tree(Map.of("_embedded",Map.of("leads",List.of(documented,cancelled))));
             }
             if (path.equals("/api/v4/leads/42?with=contacts")) return documented;
-            if (path.equals("/api/v4/leads/99?with=contacts")) return db.json.createObjectNode();
+            if (path.equals("/api/v4/leads/99?with=contacts")) return db.json.nullNode();
             throw new AssertionError(path);
         }).when(transport).call(eq("AMOCRM"),eq(AMO),eq("GET"),anyString(),any(),nullable(String.class),nullable(String.class));
         var request=ownerRequest();

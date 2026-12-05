@@ -10,10 +10,31 @@ import {PlanningTimeReport} from './PlanningTimeReport'
 import {PunctualityReport} from './PunctualityReport'
 import {CashLedger,type CashRow} from './CashLedger'
 import {FuelEstimate} from './FuelEstimate'
-import {label,useLanguage} from './i18n'
+import {label,useLanguage,type L} from './i18n'
 import type {Accepted,Connection,Fleet,Job,Profile} from './types'
 
 type Field={name:string;title:string;type?:string;optional?:boolean;value?:string;values?:[string,string][]}
+type AmoAuth='token'|'code'
+function connectionFields(provider:string,amoAuth:AmoAuth,l:L):Field[] {
+  if(provider==='BITRIX24')return [{name:'webhook',title:l('Credențial inbound (utilizator/secret)','Входящий ключ (пользователь/секрет)'),type:'password'}]
+  const required=amoAuth==='code'
+  return [
+    ...(required?[{name:'authorization_code',title:l('Cod de autorizare amoCRM','Код авторизации amoCRM'),type:'password'}]:[
+      {name:'access_token',title:'Access token',type:'password'},{name:'refresh_token',title:'Refresh token',type:'password',optional:true}]),
+    {name:'client_id',title:'Client ID',optional:!required},
+    {name:'client_secret',title:'Client secret',type:'password',optional:!required},
+    {name:'redirect_uri',title:'Redirect URI',type:'url',optional:!required},
+  ]
+}
+function AmoMethod({value,onChange,disabled}:{value:AmoAuth;onChange:(value:AmoAuth)=>void;disabled:boolean}) {
+  const {l}=useLanguage()
+  return <label className="field">{l('Metodă de autorizare','Способ авторизации')}
+    <select value={value} onChange={event=>onChange(event.target.value as AmoAuth)} disabled={disabled}>
+      <option value="token">{l('Token existent','Существующий токен')}</option>
+      <option value="code">{l('Cod din integrarea amoCRM','Код из интеграции amoCRM')}</option>
+    </select>
+  </label>
+}
 function FormFields({fields}:{fields:Field[]}) {
   return <div className="form-grid">{fields.map(field=><label className="field" key={field.name}>{field.title}
     {field.values?<select name={field.name} required={!field.optional} defaultValue={field.value||''}><option value=""/>
@@ -128,11 +149,8 @@ export function Connections({revision,refresh,profile}:{revision:number;refresh:
   const admin=['OWNER','ADMIN'].includes(profile.role)
   const common:Field[]=[{name:'name',title:l('Denumire conexiune','Название подключения')}]
   const domain:Field[]=[{name:'domain',title:l('Domeniu aprobat','Разрешённый домен')}]
-  const secrets=(type:string):Field[]=>type==='BITRIX24'?[{name:'webhook',title:l('Credențial inbound (utilizator/secret)','Входящий ключ (пользователь/секрет)'),type:'password'}]:[
-    {name:'access_token',title:'Access token',type:'password'},{name:'refresh_token',title:'Refresh token',type:'password',optional:true},
-    {name:'client_id',title:'Client ID',optional:true},{name:'client_secret',title:'Client secret',type:'password',optional:true},
-    {name:'redirect_uri',title:'Redirect URI',type:'url',optional:true}]
-  const fields=provider==='API'?common:[...common,...domain,...secrets(provider)]
+  const [amoAuth,setAmoAuth]=useState<AmoAuth>('token')
+  const fields=provider==='API'?common:[...common,...domain,...connectionFields(provider,amoAuth,l)]
   async function add(e:FormEvent<HTMLFormElement>) {
     const values=formData(e,fields)
     setBusy(true);setError(undefined)
@@ -159,16 +177,17 @@ export function Connections({revision,refresh,profile}:{revision:number;refresh:
         <p>{l('Copiază valoarea pentru configurare. Este afișată o singură dată.','Скопируйте значение для настройки. Оно показано один раз.')}</p>
         <input className="secret-value" readOnly value={issued.api_key||issued.callback_path||''} onFocus={e=>e.target.select()}/>
       </div>:<form onSubmit={e=>void add(e)} className="stack compact-stack"><label className="field">{l('Furnizor','Провайдер')}
-        <select value={provider} onChange={e=>setProvider(e.target.value)}><option value="API">API RouteBridge</option>
+        <select value={provider} onChange={e=>setProvider(e.target.value)} disabled={busy}><option value="API">API RouteBridge</option>
           <option value="BITRIX24">Bitrix24</option><option value="AMOCRM">amoCRM</option></select></label>
+        {provider==='AMOCRM'&&<AmoMethod value={amoAuth} onChange={setAmoAuth} disabled={busy}/>}
         <FormFields fields={fields}/><div className="form-actions"><button className="button primary" disabled={busy}><Link2 size={17}/>{l('Conectează','Подключить')}</button></div>
       </form>}
     </Dialog>}
-    {selection&&<MappingDialog connection={selection} close={()=>setSelection(null)} refresh={refresh} secrets={secrets(selection.provider)}/>}
+    {selection&&<MappingDialog connection={selection} close={()=>setSelection(null)} refresh={refresh}/>}
   </div>
 }
 
-function MappingDialog({connection,close,refresh,secrets}:{connection:Connection;close:()=>void;refresh:()=>void;secrets:Field[]}) {
+function MappingDialog({connection,close,refresh}:{connection:Connection;close:()=>void;refresh:()=>void}) {
   const {l,locale}=useLanguage()
   const [schemaRevision,setSchemaRevision]=useState(0)
   const path='/v1/connections/'+connection.id
@@ -182,6 +201,8 @@ function MappingDialog({connection,close,refresh,secrets}:{connection:Connection
   const [busy,setBusy]=useState(false)
   const [callbackReady,setCallbackReady]=useState(!!connection.callback_ready)
   const [callbackPath,setCallbackPath]=useState('')
+  const [amoAuth,setAmoAuth]=useState<AmoAuth>('token')
+  const secrets=connectionFields(connection.provider,amoAuth,l)
   const config=value??JSON.stringify(schema.data?.mapping||newMapping(connection.provider==='BITRIX24'),null,2)
   const draft=readMapping(config)
   function setDraft(next:string) {
@@ -214,10 +235,12 @@ function MappingDialog({connection,close,refresh,secrets}:{connection:Connection
     }finally{setBusy(false)}
   }
   async function reconnect(e:FormEvent<HTMLFormElement>){
+    const form=e.currentTarget
     const values=formData(e,secrets)
     setBusy(true);setError(undefined)
     try {
       await post(path+'/reauthorize',values)
+      form.reset()
       setPreview(null);setSchemaRevision(revision=>revision+1)
       setFeedback(l('Conexiune reautorizată','Доступ восстановлен'));refresh()
     }
@@ -268,7 +291,9 @@ function MappingDialog({connection,close,refresh,secrets}:{connection:Connection
         </div>
       </>}
       <details><summary>{l('Reautorizează conexiunea','Повторная авторизация')}</summary>
-        <form onSubmit={e=>void reconnect(e)}><FormFields fields={secrets}/>
+        <form className="stack compact-stack" onSubmit={e=>void reconnect(e)}>
+          {connection.provider==='AMOCRM'&&<AmoMethod value={amoAuth} onChange={setAmoAuth} disabled={busy}/>}
+          <FormFields fields={secrets}/>
           <div className="form-actions"><button className="button secondary" disabled={busy}>{l('Reautorizează','Подключить повторно')}</button></div></form>
       </details>
       <details><summary>{l('Notificări CRM','Уведомления CRM')}</summary>
