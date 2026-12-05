@@ -45,6 +45,7 @@ def main():
         waypoints.append((lat+.0016*(ring%5),lon+.0018*(ring//5)))
     pins=[snap(local,point) for point in waypoints]
     owner=Client(os.environ["RB_ROAD_OWNER"], os.environ["RB_ROAD_PASSWORD"])
+    owner.complete_mfa()
     assert owner.call("/v1/session")["demo"] is False
     depot=owner.call("/v1/fleet/depots","POST",{"name":"OSRM control "+run_id,"address":"Synthetic Chișinău depot",
         "loading_seconds":300,**pins[0]})

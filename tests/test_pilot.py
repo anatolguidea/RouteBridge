@@ -4,6 +4,7 @@ import base64
 import concurrent.futures
 import csv
 import datetime as dt
+from getpass import getpass
 import hashlib
 import http.cookiejar
 import json
@@ -53,6 +54,21 @@ class Client:
                 "username": email, "password": password,
             }).encode(), headers={"Content-Type": "application/x-www-form-urlencoded"}, expected=204)
             self.csrf = None
+
+    def complete_mfa(self):
+        path = "/v1/session/mfa"
+        state = self.call(path)["state"]
+        if state == "READY":
+            return
+        if state != "VERIFY":
+            raise SystemExit(f"MFA state {state}. Complete enrollment in RouteBridge and sign in again.")
+        if not sys.stdin.isatty():
+            raise SystemExit("Use an interactive terminal to enter the one-time authenticator code.")
+        code = getpass("RouteBridge authenticator code: ").strip()
+        if len(code) != 6 or not code.isascii() or not code.isdigit():
+            raise SystemExit("Enter the six-digit code from the authenticator.")
+        self.call(path + "/verify", "POST", {"code": code}, expected=204)
+        self.csrf = None
 
     def call(self, path, method="GET", body=None, *, key=None, headers=None, expected=200, raw=False, response_headers=None):
         headers = dict(headers or {})
