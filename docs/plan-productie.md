@@ -10,9 +10,9 @@ Specificația `RouteBridge_Plan_tehnic_complet.docx`, conversația partajată ș
 - **Sursa comercială și execuția fizică.** CRM-ul controlează comanda și anularea, RouteBridge controlează planul și pinul confirmat, curierul raportează tentativa, iar financiarul verifică încasarea. O anulare după încărcare intră în fluxul de excepții și retur. Scrierea în CRM folosește un câmp logistic aprobat și o coadă persistentă. [Ghid de operare](operare.md)
 - **Geografie în trei straturi.** Geocoderul propune un pin cu proveniență, OSRM și OR-Tools calculează planul, iar Waze sau Google Maps deschide următoarea destinație de pe telefon. Prima versiune folosește date rutiere versionate și estimări de durată. Traficul live necesită propria sursă. [Motorul rutier](operare.md#pregătirea-motorului-rutier) · [Waze Deep Links](https://developers.google.com/waze/deeplinks) · [Google Maps URLs](https://developers.google.com/maps/documentation/urls/get-started)
 
-## Starea verificată
+## Situația de la care a pornit planul
 
-| Zonă | Dovada curentă | Probă de lansare |
+| Zonă | Situația înainte de această intervenție | Probă de lansare |
 | --- | --- | --- |
 | GitHub Actions | La `424d395`, jobul de securitate, Java cu PostgreSQL, buildul web, solverul, contractele, extensia și pornirea Compose au trecut. Prima verificare HTTP a eșuat imediat cu `curl: option --quiet: is unknown`. Testele HTTP, izolarea metricilor și MFA din pașii următori au fost sărite. | Corectează cele trei comenzi `curl`. O rulare completă verde pe configurația livrată. |
 | Import și CRM | CSV/XLSX, API, mapare versionată, polling, inbox, reconciliere și outbox. Regresiile CRM exercită baza de date cu transportul simulat. | Inventar de ID-uri, notificări, anulări, drepturi, cote, refresh și automatizări pe portalurile autorizate. |
@@ -20,10 +20,11 @@ Specificația `RouteBridge_Plan_tehnic_complet.docx`, conversația partajată ș
 | Teren și financiar | PWA, cozi offline, dovezi, retururi și verificare ramburs. Raportul include probe Chromium și date sintetice. | O tură completă pe iPhone și Android, de la descărcare până la reconciliere și închidere. |
 | Operare | Compose, migrații Flyway, metrici, reguli Prometheus și utilitar pentru backup logic criptat cu dovezi. | Staging HTTPS, alertă primită de operator și restaurare măsurată a bazei împreună cu dovezile. |
 
-[Rularea CI](https://github.com/anatolguidea/RouteBridge/actions/runs/47340050149) · [Workflow](../.github/workflows/ci.yml#L69) · [Verificările proiectului](raport-livrare.md#verificări-executate)
+[Rularea CI inițială](https://github.com/anatolguidea/RouteBridge/actions/runs/47340050149) · [Workflow](../.github/workflows/ci.yml#L69) · [Verificările proiectului](raport-livrare.md#verificări-executate)
 
 ### Probele din 5 decembrie 2026
 
+- CI a trecut cu verificările HTTP, izolarea metricilor și MFA după corectarea comenzilor `curl`. Workflow-ul include acum și regresia offline în WebKit. Configurația Compose de release a fost validată, iar toate cele 32 de migrații au rulat în mediul local de test. [CI după corecție](https://github.com/anatolguidea/RouteBridge/actions/runs/47521429509) · [Rularea cu proba WebKit](https://github.com/anatolguidea/RouteBridge/actions/runs/47522292354) · [Configurația de release](../compose.release.yml)
 - 38 de teste Java trecute pe PostgreSQL 18.7 cu PostGIS, cu transport CRM simulat. Scenariul Java care cere un outbox restaurat configurat separat a fost omis. Au trecut 29 de scenarii HTTP, inclusiv izolarea firmelor și a importurilor din extensie, testul de înrolare și recuperare MFA, testele solverului, contractelor și unitățile de backup.
 - Extensia a trecut în Chromium verificarea unui antet modificat după previzualizare, refuzul transferului în fila sursă, transferul în dialogul autentificat și importul în PostgreSQL. Proba a folosit un grant de host exclusiv în pachetul de test pentru a automatiza fila activă în modul headless. Manifestul livrat cere `activeTab`, `scripting` și `storage`.
 - Probele de curier au trecut în Chromium și WebKit la dimensiuni de telefon. Cu traficul HTTP oprit, PWA a salvat rezultatul, fotografia și rambursul. După reîncărcare și reconectare, serverul a înregistrat o singură tentativă, dovadă și încasare. Aplicația salvează octeții fotografiei în IndexedDB pentru compatibilitate și poate citi dovezile existente. Verificarea pe dispozitive fizice rămâne în pilot. [Proba WebKit și Chromium](../tests/pwa-offline-browser.mjs)
@@ -35,9 +36,9 @@ Specificația `RouteBridge_Plan_tehnic_complet.docx`, conversația partajată ș
 | 100 | 5 | 20,70 s | 191 ms | 20,00 s |
 | 200 | 10 | 30,85 s | 629 ms | 30,01 s |
 
-Backupul logic semnat și criptat a restaurat un mediu izolat cu 2 firme, 277 de livrări, 21 de rute, 2 dovezi și inventarul cozilor identic cu manifestul. Într-un exercițiu separat, PITR a redat tranzacția din WAL până la punctul ales și a exclus tranzacția ulterioară. Obiectivele RPO și RTO se măsoară cu baza și dovezile la volumul clientului. [Procedura de recuperare](operare.md#copii-și-restaurare)
+Backupul logic semnat și criptat a restaurat un mediu izolat cu 2 firme, 277 de livrări, 21 de rute, 2 dovezi și inventarul cozilor identic cu manifestul. API-ul a servit dovezile cu amprentele originale și a refuzat accesul din cealaltă firmă. Într-un exercițiu separat, PITR a redat tranzacția din WAL până la punctul ales și a exclus tranzacția ulterioară. Obiectivele RPO și RTO se măsoară cu baza și dovezile la volumul clientului. [Procedura de recuperare](operare.md#copii-și-restaurare)
 
-În staging, repetă benchmarkul pentru p95, califică portalurile Bitrix24 și amoCRM cu selecții autorizate și măsoară geocodarea pe cele 500 de adrese de referință. [Procedura de calificare](operare.md#calificarea-pilotului)
+În staging, repetă benchmarkul pentru p95, califică Bitrix24 cu o selecție autorizată și măsoară geocodarea pe cele 500 de adrese de referință. Confirmă amoCRM în proba finală pe contul real, de la autorizare la recitirea rezultatului scris în câmpul logistic aprobat. [Procedura de calificare](operare.md#calificarea-pilotului)
 
 ## Ordinea de implementare
 
@@ -67,7 +68,7 @@ Fă o probă de actualizare și revenire pentru imagini și migrații. Oprește 
 
 ## Impeccable pentru interfața de producție
 
-Modul **Operate** din proiect prioritizează deciziile dispecerului și următoarea oprire a curierului. Verificarea curentă a rulat `impeccable context --target web/src/Planning.tsx` și `impeccable detect --json web/src extension/popup.html extension/popup.css`. Scanarea statică a raportat zero constatări. Capturile de planificare, mapare CRM, dovadă offline și ramburs arată ce trebuie verificat în fluxurile interactive. În rusă, dovada și rezultatul folosesc formulări diferite pentru salvarea locală. În previzualizarea CRM, textul pentru un singur element folosește pluralul, iar timestampul sursă se rupe în mai multe locuri la lățime mică. [Contextul de design](../.impeccable/surfaces/routebridge.md) · [Sistemul de design](../DESIGN.md) · [Impeccable](https://github.com/pbakaus/impeccable)
+Modul **Operate** din proiect prioritizează deciziile dispecerului și următoarea oprire a curierului. Am folosit `context`, `shot` și `detect` pentru verificare și ghidurile `harden`, `clarify`, `adapt` și `polish` pentru corecții. Mesajele de salvare offline folosesc aceeași terminologie, iar numărul de rezultate și momentul actualizării sursă rămân lizibile în rusă la 320 px. Scanarea statică finală cu `impeccable detect --json --changed` a raportat zero constatări. Tabelul păstrează probele de repetat pe dispozitive și date de pilot. [Contextul de design](../.impeccable/surfaces/routebridge.md) · [Sistemul de design](../DESIGN.md) · [Impeccable](https://github.com/pbakaus/impeccable)
 
 | Comandă | Țintă și rezultat |
 | --- | --- |
