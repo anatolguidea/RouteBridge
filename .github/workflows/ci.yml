@@ -154,8 +154,8 @@ jobs:
           else
             exit "$status"
           fi
-      - if: failure()
+      - if: failure() && hashFiles('.env') != ''
         run: docker compose logs --tail=100
-      - if: always()
+      - if: always() && hashFiles('.env') != ''
         run: docker compose down
 
