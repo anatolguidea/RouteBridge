@@ -27,6 +27,7 @@ services:
     environment:
       SPRING_FLYWAY_ENABLED: "false"
       RB_BIND: 0.0.0.0
+      RB_FORWARD_HEADERS_STRATEGY: native
       RB_DB_URL: ${RB_DB_URL:?Set RB_DB_URL for this environment}
       RB_DB_USER: ${RB_DB_USER:?Set the PostgreSQL runtime role}
       RB_DB_PASSWORD: ${RB_DB_PASSWORD:?Set the PostgreSQL runtime password}
@@ -66,6 +67,8 @@ services:
 
   web:
     image: ${RB_WEB_IMAGE:?Set RB_WEB_IMAGE to a tested image digest}
+    environment:
+      RB_INGRESS_PROXY_IP: ${RB_INGRESS_PROXY_IP:?Set the exact trusted TLS proxy IP seen by nginx}
     ports:
       - "127.0.0.1:${RB_PORT:?Set a unique loopback port for this environment}:8080"
     depends_on:

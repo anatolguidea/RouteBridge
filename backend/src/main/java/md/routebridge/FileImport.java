@@ -19,6 +19,8 @@ import java.nio.ByteBuffer;
 import java.nio.charset.*;
 import java.security.Principal;
 import java.util.*;
+import java.util.concurrent.Semaphore;
+import java.util.function.Supplier;
 import java.util.zip.ZipInputStream;
 
 @RestController
@@ -31,6 +33,7 @@ final class FileImport {
     private final Imports imports;
     private final Identity identity;
     private final TechnicalBudget budget;
+    private final Semaphore parsers=new Semaphore(2);
 
     FileImport(Db db, Imports imports, Identity identity,TechnicalBudget budget) {
         this.db=db; this.imports=imports; this.identity=identity;this.budget=budget;
@@ -103,13 +106,14 @@ final class FileImport {
         var actor=identity.current(p,req);
         actor.require("OWNER","ADMIN","DISPATCHER");
         if (!extensionOrigin.isEmpty()) verifyExtensionOrigin(extensionOrigin);
-        budget.consume(actor.tenant(),TechnicalBudget.Resource.FILE_PREVIEWS,1);
-        var input=open(actor.tenant(),file,delimiter,sheet,mapping,templateId);
-        Sheet result=input.sheet;
-        var samples=result.rows.stream().limit(20).map(row -> Map.of(
-            "row",row.line,"source",row.values,"normalized",normalize(row,input.mapping,input.usesTemplate))).toList();
-        return Map.of("headers",result.headers,"sheet_names",result.sheets,"format",result.format,
-            "total",result.rows.size(),"samples",samples,"fields",FIELDS,"mapping",input.mapping);
+        return withParser(actor.tenant(),()->{
+            var input=open(actor.tenant(),file,delimiter,sheet,mapping,templateId);
+            Sheet result=input.sheet;
+            var samples=result.rows.stream().limit(20).map(row -> Map.of(
+                "row",row.line,"source",row.values,"normalized",normalize(row,input.mapping,input.usesTemplate))).toList();
+            return Map.of("headers",result.headers,"sheet_names",result.sheets,"format",result.format,
+                "total",result.rows.size(),"samples",samples,"fields",FIELDS,"mapping",input.mapping);
+        });
     }
 
     @PostMapping ResponseEntity<?> commit(Principal p,HttpServletRequest req,@RequestHeader("Idempotency-Key") String key,
@@ -121,15 +125,27 @@ final class FileImport {
         var actor=identity.current(p,req);
         actor.require("OWNER","ADMIN","DISPATCHER");
         URI origin=extensionOrigin.isEmpty()?null:verifyExtensionOrigin(extensionOrigin);
-        var input=open(actor.tenant(),file,delimiter,sheet,mapping,templateId);
-        var items=db.json.createArrayNode();
-        input.sheet.rows.forEach(row -> items.add(normalize(row,input.mapping,input.usesTemplate)));
-        UUID job=db.tx(()->{
-            UUID connection=origin==null?imports.fileConnection(actor.tenant()):imports.fileConnection(actor.tenant(),
-                "extension:"+origin,"Extensie · "+origin.getAuthority());
-            return imports.queue(actor.tenant(),connection,key,items,true);
+        return withParser(actor.tenant(),()->{
+            var input=open(actor.tenant(),file,delimiter,sheet,mapping,templateId);
+            var items=db.json.createArrayNode();
+            input.sheet.rows.forEach(row -> items.add(normalize(row,input.mapping,input.usesTemplate)));
+            UUID job=db.tx(()->{
+                UUID connection=origin==null?imports.fileConnection(actor.tenant()):imports.fileConnection(actor.tenant(),
+                    "extension:"+origin,"Extensie · "+origin.getAuthority());
+                return imports.queue(actor.tenant(),connection,key,items,true);
+            });
+            return ImportApi.accepted(job,"import-batches");
         });
-        return ImportApi.accepted(job,"import-batches");
+    }
+
+    private <T> T withParser(UUID tenant,Supplier<T> operation) {
+        if (!parsers.tryAcquire()) throw new Problem(429,"FILE_IMPORT_BUSY",Map.of("retry_after",2));
+        try {
+            budget.consume(tenant,TechnicalBudget.Resource.FILE_PREVIEWS,1);
+            return operation.get();
+        } finally {
+            parsers.release();
+        }
     }
 
     private static URI verifyExtensionOrigin(String value) {

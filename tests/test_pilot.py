@@ -1157,6 +1157,10 @@ class Pilot(unittest.TestCase):
             headers = {}
             refused = self.owner.call(path, 'POST', upload_data, headers=parts, expected=429, response_headers=headers)
             check_refused(refused, headers, 'FILE_PREVIEWS', preview_cap)
+            headers = {}
+            refused = self.owner.call('/v1/file-imports', 'POST', upload_data, headers=parts, key=unique(),
+                                      expected=429, response_headers=headers)
+            check_refused(refused, headers, 'FILE_PREVIEWS', preview_cap)
             sql("""update technical_usage set window_start=window_start-interval '1 hour'
                     where tenant_id=:'tenant' and resource='FILE_PREVIEWS';""")
             self.owner.call(path, 'POST', upload_data, headers=parts)

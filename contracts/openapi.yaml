@@ -317,7 +317,7 @@ paths:
         '200': {description: Coloane, foi și exemple}
         '400': {$ref: '#/components/responses/Problem'}
         '404': {$ref: '#/components/responses/Problem'}
-        '429': {$ref: '#/components/responses/TechnicalLimit'}
+        '429': {$ref: '#/components/responses/FileImportLimit'}
   /v1/file-imports:
     post:
       summary: Import de fișier
@@ -327,7 +327,7 @@ paths:
         '202': {$ref: '#/components/responses/Accepted'}
         '400': {$ref: '#/components/responses/Problem'}
         '404': {$ref: '#/components/responses/Problem'}
-        '429': {$ref: '#/components/responses/TechnicalLimit'}
+        '429': {$ref: '#/components/responses/FileImportLimit'}
   /v1/file-imports/templates:
     get:
       summary: Listează șabloanele de import ale firmei active
@@ -1920,6 +1920,26 @@ components:
                   limit: {type: integer, minimum: 1}
                   requested: {type: integer, minimum: 1}
                   reset_at: {type: string, format: date-time}
+                  retry_after: {type: integer, minimum: 1}
+    FileImportLimit:
+      description: Cota tehnică a firmei este depășită sau procesarea fișierelor este ocupată. Codul este TECHNICAL_LIMIT_REACHED ori FILE_IMPORT_BUSY.
+      headers:
+        Retry-After:
+          description: Secunde până la următoarea încercare
+          schema: {type: integer, minimum: 1}
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, message, details, request_id]
+            properties:
+              code: {enum: [TECHNICAL_LIMIT_REACHED, FILE_IMPORT_BUSY]}
+              message: {type: string}
+              request_id: {type: string, format: uuid}
+              details:
+                type: object
+                required: [retry_after]
+                properties:
                   retry_after: {type: integer, minimum: 1}
     ImportRetention:
       description: Durata salvată, versiunea și numărul de importuri eligibile
