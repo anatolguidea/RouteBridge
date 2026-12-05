@@ -51,6 +51,8 @@ const labels:Record<string,[string,string]>={
  INVALID_PROOF_ERASURE_REASON:['Alege motivul eliminării.','Выберите причину удаления.'],
  INVALID_PROOF_CONTEXT:['Alege o tentativă sau un eveniment de reconciliere pentru dovadă.','Выберите попытку или событие сверки для подтверждения.'],
  LOCAL_PROOF_SIZE:['Alege o fotografie de cel mult 5 MiB sau o semnătură de cel mult 1 MiB.','Фото должно быть до 5 МиБ, подпись — до 1 МиБ.'],
+ LOCAL_PROOF_READ_FAILED:['Fișierul nu a putut fi citit. Alege fotografia din nou sau reînregistrează semnătura.','Не удалось прочитать файл. Выберите фото заново или повторите подпись.'],
+ LOCAL_WRITE_FAILED:['Telefonul nu a putut salva datele. Verifică spațiul disponibil și reîncearcă.','Не удалось сохранить данные на телефоне. Проверьте свободное место и повторите попытку.'],
  LOCAL_PROOF_LIMIT:['Spațiul alocat dovezilor în așteptare a fost atins. Sincronizează dovezile sau elimină un fișier local.','Очередь подтверждений заполнена. Отправьте подтверждения или удалите файл с телефона.'],
  LOCAL_PROOF_EVENT_MISSING:['Dovada rămâne pe telefon. Rezultatul necesar pentru trimitere lipsește.','Подтверждение остаётся на телефоне. Результат для отправки не найден.'],
  LOCAL_DB_BLOCKED:['Închide celelalte file RouteBridge și reîncarcă pentru a actualiza stocarea locală.','Закройте другие вкладки RouteBridge и обновите страницу для обновления хранилища.'],

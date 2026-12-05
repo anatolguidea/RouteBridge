@@ -202,6 +202,8 @@ Ieșirea din cont ascunde ruta și curăță copia locală în browser, inclusiv
 
 La reconectare, PWA sincronizează mai întâi rezultatul. O dovadă pentru un rezultat acceptat se leagă la tentativă. Dacă rezultatul ajunge la reconciliere, fișierul se leagă la evenimentul respectiv, fără să înregistreze o predare sau o încasare. În ambele cazuri, PWA elimină copia din coada telefonului după confirmarea fișierului de către server. O trimitere întreruptă se reia când aplicația poate rula din nou cu acces la rețea.
 
+CI rulează `tests/pwa-offline-browser.mjs` în WebKit pe o firmă sintetică. Proba verifică salvarea fotografiei împreună cu rezultatul și rambursul offline, reîncărcarea aplicației și confirmarea lor unică după reconectare. Aceeași probă se poate rula în Chromium cu argumentul `chromium`. [Proba de browser](../tests/pwa-offline-browser.mjs)
+
 În **Dovezi salvate pe telefon** poți verifica fișierele rămase, reîncerca trimiterea sau elimina local un fișier cu confirmare. Opțiunea de a descărca o copie scrie fișierul în descărcările dispozitivului. Folosește-o în procedura de recuperare agreată cu firma. Coada este separată pe firmă și cont, persistă după logout și are o limită de 100 de fișiere sau 50 MiB. Sistemul de operare sau browserul poate elimina stocarea aplicației. Un rezultat respins rămâne cu dovada locală pentru verificare.
 
 În **Execuție**, dispecerul poate deschide dovezile unei opriri sau ale unui eveniment din **Evenimente de reconciliat**. Fiecare tentativă sau eveniment acceptă până la patru dovezi disponibile sau în curs de încărcare. Exportul firmei include metadatele și legătura cu tentativa sau evenimentul. Fișierele disponibile sunt păstrate în volum privat și incluse în copia de siguranță.
