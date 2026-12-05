@@ -52,7 +52,7 @@ jobs:
           cache: maven
       - uses: actions/setup-node@v4
         with:
-          node-version: '24.17.0'
+          node-version: '24.23.0'
           cache: npm
           cache-dependency-path: web/package-lock.json
       - uses: actions/setup-python@v5
@@ -86,6 +86,7 @@ jobs:
           RB_ROUTING_VERSION: ci-fixture-v1
           RB_GEOCODER_URL: http://geocoder.example.invalid
           RB_PORT: 4174
+          RB_INGRESS_PROXY_IP: 192.0.2.10
         run: docker compose -f compose.release.yml config --quiet
       - run: cp .env.example .env && docker compose config --quiet && docker compose up -d --build --wait
       - run: curl --silent --show-error --fail --retry 25 --retry-delay 2 --retry-all-errors http://127.0.0.1:4173/actuator/health

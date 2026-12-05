@@ -38,10 +38,13 @@ import java.util.concurrent.ConcurrentHashMap;
 class SecurityConfig {
     @Bean PasswordEncoder encoder() { return new BCryptPasswordEncoder(12); }
 
-    @Bean UserDetailsService users(Db db) {
+    @Bean UserDetailsService users(Db db,@Value("${routebridge.demo}") boolean demoEnabled) {
         return email -> {
-            var row = db.optional("select id,password_hash,active from users where email=?",
-                email.strip().toLowerCase(Locale.ROOT)).orElseThrow(() -> new UsernameNotFoundException("Invalid credentials"));
+            String normalized=email.strip().toLowerCase(Locale.ROOT);
+            if (!demoEnabled && normalized.endsWith("@demo.routebridge.local"))
+                throw new UsernameNotFoundException("Invalid credentials");
+            var row = db.optional("select id,password_hash,active from users where email=?",normalized)
+                .orElseThrow(() -> new UsernameNotFoundException("Invalid credentials"));
             return User.withUsername(row.get("id").toString()).password(row.get("password_hash").toString())
                 .disabled(!(Boolean) row.get("active")).roles("MEMBER").build();
         };
@@ -151,7 +154,8 @@ final class Identity {
         }
     }
     private final Db db;
-    Identity(Db db) { this.db = db; }
+    private final boolean demoEnabled;
+    Identity(Db db,@Value("${routebridge.demo}") boolean demoEnabled) { this.db=db;this.demoEnabled=demoEnabled; }
 
     private List<Map<String, Object>> memberships(UUID user, HttpServletRequest request) {
         var session = request.getSession(false);
@@ -161,8 +165,9 @@ final class Identity {
             select t.id, t.name, t.demo, t.timezone, t.language, m.role
             from memberships m join tenants t on t.id=m.tenant_id join users u on u.id=m.user_id
             where m.user_id=? and m.active and u.active and (m.access_changed_at is null or m.access_changed_at<=?)
+                and (? or not t.demo)
             order by t.name,t.id
-            """, user, Timestamp.from(at));
+            """, user, Timestamp.from(at),demoEnabled);
     }
 
     Actor current(Principal principal, HttpServletRequest request) {

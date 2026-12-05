@@ -17,24 +17,28 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# SHA-256 values published with the upstream x86-64 release assets.
+# SHA-256 values published with the upstream release assets.
 TOOLS = {
     "gitleaks": (
         "gitleaks/gitleaks", "8.30.1",
         {
-            "Linux": ("gitleaks_8.30.1_linux_x64.tar.gz",
+            ("Linux", "amd64"): ("gitleaks_8.30.1_linux_x64.tar.gz",
                       "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"),
-            "Windows": ("gitleaks_8.30.1_windows_x64.zip",
+            ("Windows", "amd64"): ("gitleaks_8.30.1_windows_x64.zip",
                         "d29144deff3a68aa93ced33dddf84b7fdc26070add4aa0f4513094c8332afc4e"),
+            ("Darwin", "arm64"): ("gitleaks_8.30.1_darwin_arm64.tar.gz",
+                        "b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5"),
         },
     ),
     "osv-scanner": (
         "google/osv-scanner", "2.7.1",
         {
-            "Linux": ("osv-scanner_linux_amd64",
+            ("Linux", "amd64"): ("osv-scanner_linux_amd64",
                       "fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8"),
-            "Windows": ("osv-scanner_windows_amd64.exe",
+            ("Windows", "amd64"): ("osv-scanner_windows_amd64.exe",
                         "7121dcf420aefbbf89a7f0050c4d3094e079ff93afd334dfc96f16b02ec85800"),
+            ("Darwin", "arm64"): ("osv-scanner_darwin_arm64",
+                        "b22c02877a811c8f78956e8643efa554932b7378f590d13f8e97d4e9448a29f3"),
         },
     ),
 }
@@ -42,10 +46,11 @@ TOOLS = {
 
 def download_tool(name, scratch):
     system = platform.system()
+    machine = platform.machine().lower().replace("x86_64", "amd64")
     repository, version, releases = TOOLS[name]
-    if system not in releases or platform.machine().lower() not in {"amd64", "x86_64"}:
-        raise ValueError("Pinned security scanners require x86-64 Linux or Windows.")
-    filename, checksum = releases[system]
+    if (system, machine) not in releases:
+        raise ValueError("Pinned security scanners require x86-64 Linux or Windows, or macOS on Apple Silicon.")
+    filename, checksum = releases[system, machine]
     url = f"https://github.com/{repository}/releases/download/v{version}/{filename}"
     asset = scratch / filename
     print(f"Downloading pinned {name} {version} and verifying its digest.", flush=True)

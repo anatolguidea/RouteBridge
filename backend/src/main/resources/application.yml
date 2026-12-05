@@ -23,6 +23,7 @@ spring:
 server:
   port: ${RB_PORT:8080}
   address: ${RB_BIND:127.0.0.1}
+  forward-headers-strategy: ${RB_FORWARD_HEADERS_STRATEGY:none}
   shutdown: graceful
   servlet.session:
     timeout: 8h

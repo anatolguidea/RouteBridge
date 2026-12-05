@@ -10,7 +10,9 @@ Aplicația web și PWA rulează în același domeniu cu API-ul. Serverul verific
 
 Pregătește câte un fișier de configurare protejat pentru staging și producție cu variabilele din `compose.release.yml`. Folosește o bază PostgreSQL/PostGIS și un rol de runtime distincte per mediu. Configurează SSL și verificarea certificatului PostgreSQL în URL-ul JDBC conform furnizorului. Administratorul bazei instalează PostGIS și acordă rolului de runtime acces la schemă și la tabelele create de rolul de migrare. Containerul de migrare se încheie înainte de pornirea API-ului. Rolul de runtime rămâne activ în API. [Configurarea de release](../compose.release.yml) · [Modelul de granturi](../infra/init-db.sh)
 
-Folosește domenii HTTPS și porturi loopback distincte. Proxy-ul TLS direcționează traficul web și `/callbacks/` către `127.0.0.1:RB_PORT`. Exclude calea de callback și parametrii sensibili din jurnalele proxy-ului. Configurează URL-urile private pentru OSRM și geocoder, versiunea grafului, domeniile CRM autorizate, secretele MFA și CRM și colectorul Prometheus pe rețeaua internă. Demonstrația este dezactivată, cookie-ul este Secure și MFA administrativ este obligatoriu în această configurație.
+Folosește domenii HTTPS și porturi loopback distincte. Proxy-ul TLS direcționează traficul web și `/callbacks/` către `127.0.0.1:RB_PORT`. El setează `X-Real-IP` din adresa clientului verificată la intrare. Configurează `RB_INGRESS_PROXY_IP` cu adresa exactă a acestui proxy, așa cum o vede containerul web. Browserul nu furnizează valoarea de încredere. Proxy-ul aplicației rescrie `X-Forwarded-For` pentru API, iar limita de autentificări folosește adresa astfel validată. Exclude calea de callback și parametrii sensibili din jurnalele proxy-ului. [Modulul Nginx pentru adresele clienților](https://nginx.org/en/docs/http/ngx_http_realip_module.html)
+
+Configurează URL-urile private pentru OSRM și geocoder, versiunea grafului, domeniile CRM autorizate, secrete distincte pentru MFA și CRM și colectorul Prometheus pe rețeaua internă. Configurația de release dezactivează accesul conturilor și firmelor demo, inclusiv dintr-o bază existentă, cere cookie Secure și activează MFA administrativ.
 
 ```sh
 docker compose --env-file /cale/privata/routebridge-staging.env -f compose.release.yml -p routebridge-staging config --quiet
@@ -26,7 +28,7 @@ Coada persistă tipul, tentativa, disponibilitatea, lease-ul și generația reve
 
 ## Verificări de securitate la livrare
 
-Jobul `security` din GitHub Actions rulează la fiecare actualizare și cerere de integrare. Rulează aceleași verificări local pe Linux sau Windows x86-64, cu Git, Java 21, Maven și Python 3.13 cu pip.
+Jobul `security` din GitHub Actions rulează la fiecare actualizare și cerere de integrare. Rulează aceleași verificări local pe Linux sau Windows x86-64 ori pe macOS Apple Silicon, cu Git, Java 21, Maven și Python 3.13 cu pip.
 
 ```sh
 python infra/security-check.py secrets
@@ -263,11 +265,11 @@ Fiecare firmă are contoare proprii, comune instanțelor API. Proprietarul, admi
 | Resursă | Plafon implicit | Configurare |
 | --- | ---: | --- |
 | Rânduri acceptate prin API sau fișiere CSV/XLSX | 30.000 pe oră | `RB_IMPORT_ROWS_PER_HOUR` |
-| Cereri de previzualizare fișier | 60 pe oră | `RB_FILE_PREVIEWS_PER_HOUR` |
+| Previzualizări și confirmări de import din fișier | 60 pe oră | `RB_FILE_PREVIEWS_PER_HOUR` |
 | Apeluri către geocoder pentru adrese fără rezultat în cache | 60 pe minut | `RB_GEOCODER_REQUESTS_PER_MINUTE` |
 | Calcule noi de rută | 30 la 10 minute | `RB_PLANNING_REQUESTS_PER_10_MINUTES` |
 
-Un calcul acceptă maximum 200 de opriri și 10 ture. Retrimiterea unui lot ori calcul deja acceptat, cu aceeași cheie și aceleași date, restituie jobul existent și păstrează consumul. O previzualizare se contabilizează la pornire. Un apel către geocoder se contabilizează înainte de solicitarea furnizorului, inclusiv dacă furnizorul răspunde cu o eroare. Sincronizările CRM au propriile reguli pentru cotele furnizorilor.
+Un calcul acceptă maximum 200 de opriri și 10 ture. Retrimiterea unui lot ori calcul deja acceptat, cu aceeași cheie și aceleași date, restituie jobul existent fără a contoriza din nou rândurile sau calculul. Previzualizările, confirmările și reîncercările din fișier consumă cota de procesare înainte de citirea fișierului. Fiecare instanță API procesează maximum două fișiere simultan. Un apel către geocoder se contabilizează înainte de solicitarea furnizorului, inclusiv dacă furnizorul răspunde cu o eroare. Sincronizările CRM au propriile reguli pentru cotele furnizorilor.
 
 La HTTP `429`, clientul poate citi `Retry-After` și datele `used`, `limit`, `requested` și `reset_at`. Pentru un lot mai mare decât plafonul orar, trimite loturi mai mici. Rutele deja publicate și evenimentele curierilor își continuă fluxul în timpul unei limitări tehnice.
 
