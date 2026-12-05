@@ -73,10 +73,8 @@ async function fixture(operator){
 
 const browser=await browserType.launch({headless:true,executablePath:process.env.RB_BROWSER_EXECUTABLE})
 const operator=await request.newContext({baseURL})
-let connected=true
-// Disconnect HTTP without making WebKit's test network process reject local File reads.
+// Stop the test origin so the network is unavailable without intercepting WebKit's local File reads.
 const gateway=createServer((incoming,outgoing)=>{
-  if(!connected){incoming.socket.destroy();return}
   const proxy=forwardRequest({hostname:upstream.hostname,port:upstream.port,method:incoming.method,path:incoming.url,
     headers:{...incoming.headers,host:upstream.host}},response=>{
       outgoing.writeHead(response.statusCode,response.headers)
@@ -85,21 +83,39 @@ const gateway=createServer((incoming,outgoing)=>{
   proxy.on('error',()=>outgoing.destroy())
   incoming.pipe(proxy)
 })
+async function startGateway(port){
+  await new Promise((resolve,reject)=>{
+    gateway.once('error',reject)
+    gateway.listen(port,'127.0.0.1',()=>{
+      gateway.off('error',reject)
+      resolve()
+    })
+  })
+}
+async function stopGateway(){
+  if(!gateway.listening)return
+  await new Promise((resolve,reject)=>{
+    gateway.close(error=>error?reject(error):resolve())
+    gateway.closeAllConnections()
+  })
+}
 try{
   await call(operator,'/v1/session/login',{method:'POST',form:{
     username:'dispecer@demo.routebridge.local',password:'RouteBridge!Demo2026'
   }},204)
   assert.equal((await call(operator,'/v1/session')).demo,true)
   const day=await fixture(operator)
-  await new Promise((resolve,reject)=>{gateway.once('error',reject);gateway.listen(0,'127.0.0.1',resolve)})
+  await startGateway(0)
+  const port=gateway.address().port
   const context=await browser.newContext({...devices[engine==='webkit'?'iPhone 13':'Pixel 7'],
-    baseURL:`http://127.0.0.1:${gateway.address().port}`,viewport:{width:320,height:844}})
+    baseURL:`http://127.0.0.1:${port}`,viewport:{width:320,height:844}})
   await context.addInitScript(()=>{
     Object.defineProperty(navigator,'onLine',{get:()=>sessionStorage.getItem('test-offline')!=='1'})
   })
   const page=await context.newPage()
   async function network(online){
-    connected=online
+    if(online)await startGateway(port)
+    else await stopGateway()
     await page.evaluate(value=>{
       sessionStorage.setItem('test-offline',value?'0':'1')
       window.dispatchEvent(new Event(value?'online':'offline'))
@@ -114,6 +130,7 @@ try{
   await button('Confirmă încărcarea').click()
   await page.locator('.next-stop').getByRole('link',{name:'Waze'}).waitFor()
   await page.waitForFunction(()=>!!navigator.serviceWorker.controller)
+  assert(await page.evaluate(async()=>Boolean(await caches.match('/'))))
   await network(false)
   assert(await page.evaluate(()=>fetch('/v1/session/csrf').then(()=>false,()=>true)))
   await button('Începe serviciul').first().click()
@@ -138,7 +155,7 @@ try{
     await rmdir(temp)
   }
   if(process.env.RB_PWA_SCREENSHOT)await page.screenshot({path:process.env.RB_PWA_SCREENSHOT})
-  await page.reload()
+  await page.goto('/?offline-reopen=1')
   await date.fill(day)
   await saved.waitFor()
   await network(true)
@@ -160,5 +177,5 @@ try{
 }finally{
   await operator.dispose()
   await browser.close()
-  gateway.close()
+  await stopGateway()
 }
