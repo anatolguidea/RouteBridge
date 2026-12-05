@@ -37,6 +37,8 @@ python infra/security-check.py dependencies
 
 Verificarea de secrete rulează local pe fișierele incluse în depozit și pe istoricul Git disponibil. Valorile detectate sunt mascate. Verificarea dependențelor folosește inventarul Maven, versiunile din `web/package-lock.json` și pachetele rezolvate separat pentru optimizator și teste. OSV primește numai metadate despre numele și versiunile pachetelor. Scriptul verifică SHA-256 pentru executabilele descărcate și returnează o eroare dacă detectează o problemă sau dacă o probă eșuează. [Gitleaks](https://github.com/gitleaks/gitleaks) · [OSV Scanner](https://google.github.io/osv-scanner/)
 
+Buildul imaginilor API, web și solver aplică actualizările disponibile ale distribuției peste o imagine de bază fixată prin digest. CI scanează imaginile construite cu OSV și publică raportul în jurnal. Verifică alertele rămase și disponibilitatea remedierilor înainte de promovarea digesturilor testate. Poți scana și imagini locale cu `python infra/security-check.py images --image routebridge-api --image routebridge-optimizer --image routebridge-web` dintr-un mediu cu Docker. [Scanarea imaginilor cu OSV](https://google.github.io/osv-scanner/usage/scan-image)
+
 ## Sincronizare și alerte
 
 | Sursă | Configurație verificată local | Probă pentru calificarea la client |

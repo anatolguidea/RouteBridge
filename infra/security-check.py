@@ -153,16 +153,36 @@ def check_dependencies(scratch, maven):
     return result.returncode
 
 
+def check_images(scratch, images):
+    if not images:
+        raise ValueError("Provide at least one local image with --image.")
+    tool = download_tool("osv-scanner", scratch)
+    archive = scratch / "runtime-image.tar"
+    issues = False
+    for image in images:
+        print(f"Scanning runtime image {image}.", flush=True)
+        subprocess.run(["docker", "image", "save", "--output", archive, image], cwd=ROOT, check=True)
+        result = subprocess.run([tool, "scan", "image", "--archive", archive], cwd=scratch)
+        archive.unlink()
+        if result.returncode not in (0, 1):
+            return 2
+        issues |= result.returncode == 1
+    return int(issues)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("check", choices=("secrets", "dependencies"))
+    parser.add_argument("check", choices=("secrets", "dependencies", "images"))
     parser.add_argument("--maven", default=shutil.which("mvn") or "mvn")
+    parser.add_argument("--image", action="append", default=[], help="Local Docker image to scan. Can be repeated.")
     options = parser.parse_args()
     try:
         with tempfile.TemporaryDirectory(prefix="routebridge-security-") as temporary:
             scratch = Path(temporary)
             if options.check == "secrets":
                 return check_secrets(scratch)
+            if options.check == "images":
+                return check_images(scratch, options.image)
             return check_dependencies(scratch, options.maven)
     except (OSError, ValueError, KeyError, tarfile.TarError, zipfile.BadZipFile, subprocess.CalledProcessError) as error:
         print(f"Security check could not complete: {error}", file=sys.stderr)
