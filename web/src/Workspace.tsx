@@ -141,8 +141,8 @@ export function Workspace({profile,language,onLanguage,onLogout,onProfileChange}
       {actual==='deliveries'&&<Deliveries key={profile.user.id+date} query={query} revision={revision} onPin={setSelected}
         originalDate={date} refresh={refresh} profile={profile} overlaps={overlaps.data}/>}
       {actual==='planning'&&<Planning key={date+(replacement?.route_id||'')} date={date} revision={revision} profile={profile}
-        replacement={replacement} onExitRevision={finishRevision}
-        crmBlocked={!!freshness.data?.publication_blocked} onPublished={finishRevision}/>}
+        replacement={replacement} onOpenDispatch={finishRevision}
+        crmBlocked={!!freshness.data?.publication_blocked} onPublished={replacement?finishRevision:refresh}/>}
       {actual==='dispatch'&&<Dispatch key={date} query={query} profile={profile} revision={revision} refresh={refresh}
         onRevise={route=>{setRouteRevision({route_id:route.id,route_version:route.version,day:date});go('planning')}}/>}
       {actual==='fleet'&&<FleetPage date={date} revision={revision} refresh={refresh} profile={profile} onInvite={()=>go('team')}/>}

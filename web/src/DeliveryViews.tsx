@@ -10,8 +10,9 @@ const MapView=lazy(()=>import('./MapView'))
 
 const eligibilityValues=['ready','blocked','excluded','cancelled']
 const executionValues=['pending','in_progress','delivered','failed','rescheduled']
-type Filters={status:string;execution:string;source:string}
-const emptyFilters:Filters={status:'',execution:'',source:''}
+const sizeValues=['small','large','unknown']
+type Filters={status:string;execution:string;source:string;size:string;threshold:string}
+const emptyFilters:Filters={status:'',execution:'',source:'',size:'',threshold:'30'}
 const batchLimit=20
 type StagedPin={item:Delivery;lat:number;lon:number}
 
@@ -21,7 +22,9 @@ function savedFilters(key:string):Filters {
     return {
       status:eligibilityValues.includes(saved?.status)?saved.status:'',
       execution:executionValues.includes(saved?.execution)?saved.execution:'',
-      source:typeof saved?.source==='string'&&/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(saved.source)?saved.source:''
+      source:typeof saved?.source==='string'&&/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(saved.source)?saved.source:'',
+      size:sizeValues.includes(saved?.size)?saved.size:'',
+      threshold:Number(saved?.threshold)>=0.001&&Number(saved?.threshold)<=10000?String(saved.threshold):'30'
     }
   }catch{return emptyFilters}
 }
@@ -52,6 +55,10 @@ export function Deliveries({query,revision,onPin,originalDate,refresh,profile,ov
   if(filters.status)params.set('status',filters.status)
   if(filters.execution)params.set('execution_state',filters.execution)
   if(filters.source)params.set('source_id',filters.source)
+  const grams=Math.round(Number(filters.threshold)*1000)
+  const validThreshold=Number.isFinite(grams)&&grams>=1&&grams<=10_000_000
+  if(filters.size==='unknown'||filters.size&&validThreshold)params.set('size',filters.size)
+  if(validThreshold&&filters.size)params.set('size_threshold_grams',String(grams))
   const key=params.toString()
   const cursor=page?.key===key?page.cursor:''
   if(cursor)params.set('cursor',cursor)
@@ -112,7 +119,21 @@ export function Deliveries({query,revision,onPin,originalDate,refresh,profile,ov
             <option value={filters.source}>{l('Sursă selectată','Выбранный источник')}</option>}
           {connections.data?.items.map(source=><option key={source.id} value={source.id}>{source.name}</option>)}
         </select></label>
-      {(filters.status||filters.execution||filters.source)&&<button className="text-button" onClick={()=>updateFilters(emptyFilters)}>
+      <label className="inline-field"><span>{l('Mărime după greutate','Размер по весу')}</span>
+        <select value={filters.size} onChange={e=>updateFilters({...filters,size:e.target.value})}>
+          <option value="">{l('Toate','Все')}</option>
+          <option value="small">{l('Mici','Малые')}</option>
+          <option value="large">{l('Mari','Крупные')}</option>
+          <option value="unknown">{l('Greutate necunoscută','Вес неизвестен')}</option>
+        </select></label>
+      {['small','large'].includes(filters.size)&&<label className="inline-field weight-threshold">
+        <span>{l('Prag în kg','Порог в кг')}</span>
+        <input type="number" value={filters.threshold} min="0.001" max="10000" step="0.001" aria-invalid={!validThreshold}
+          onChange={e=>updateFilters({...filters,threshold:e.target.value})} onBlur={()=>{
+            if(!validThreshold)updateFilters({...filters,threshold:'30'})
+          }}/>
+      </label>}
+      {(filters.status||filters.execution||filters.source||filters.size)&&<button className="text-button" onClick={()=>updateFilters(emptyFilters)}>
         {l('Resetează filtrele','Сбросить фильтры')}</button>}
       <span className="small-label">{shown.length} {l('afișate','показано')}</span>
     </div>

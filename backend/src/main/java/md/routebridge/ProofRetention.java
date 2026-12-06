@@ -153,7 +153,8 @@ final class ProofRetention {
             return;
         }
         db.run("""
-            update proof_intents set erased_at=clock_timestamp(),erase_retry_at=null,sha256=null where tenant_id=? and id=?
+            update proof_intents set erased_at=clock_timestamp(),erase_retry_at=null,sha256=null,signer_first_name=null,signer_last_name=null
+            where tenant_id=? and id=?
             """,tenant,id);
         db.audit(tenant,null,"PROOF_ERASED",id,Map.of());
     }

@@ -475,8 +475,21 @@ tbody tr:hover td { background:#f9fbff }
 .reconciliation-payment { display:grid;grid-template-columns:minmax(0,1fr) 5.5rem;gap:.5rem .65rem }
 .reconciliation-payment .field:has(select),.reconciliation-payment p { grid-column:1 / -1;margin:0 }
 .proof-photo { display:flex;flex-wrap:wrap;align-items:center;gap:.4rem .65rem }
+.proof-photo .hint { flex-basis:100% }
 .signature-pad { border-top:1px solid var(--line);padding-top:.45rem;min-width:0 }
 .signature-pad .hint { margin:.25rem 0 .5rem }
+.signature-pad [hidden] { display:none }
+.signature-names { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr));gap:var(--compact-stack,.8rem) }
+.planning-map-modes { display:flex;flex-wrap:wrap;gap:.4rem;align-items:center }
+.courier-route-map { min-width:0;margin-block:.6rem }
+.courier-route-map .map-frame { min-height:15rem }
+.planning-map-modes { padding:.15rem 1.1rem .7rem }
+.planning-map-modes [aria-pressed="true"] { font-weight:650;background:var(--action-soft);color:var(--primary) }
+.manual-stops li { display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.55rem }
+.manual-stops li>span { min-width:0;overflow-wrap:anywhere }
+.manual-stops small { display:block;color:var(--muted) }
+.manual-stops select { max-width:100%;min-width:0 }
+.delivery-filters .weight-threshold input { width:6rem }
 .signature-area { border:1px solid var(--line-strong);border-radius:var(--radius-control);overflow:hidden;background:var(--surface) }
 .signature-area canvas { display:block;width:100%;height:auto;touch-action:none;cursor:crosshair }
 

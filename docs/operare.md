@@ -98,6 +98,14 @@ Pentru o alertă de coadă, identifică mai întâi tipul de job și verifică u
 
 În **Planificare**, starea calculului se actualizează pe măsură ce workerul pregătește datele, calculează distanțele și timpii, repartizează opririle și verifică rezultatul. Afișajul distinge așteptarea inițială de o reîncercare și prezintă cauza disponibilă dacă execuția eșuează. Calculele încheiate înainte de V21 apar în istoric fără etapă.
 
+Înainte de calcul, harta arată depozitul și pinurile eligibile. După calcul poți alege **Pinuri**, **Rute** sau **Pinuri și rute**. În vederea combinată, opririle repartizate au numărul din rută, iar cele rămase în plan apar ca pinuri simple.
+
+După publicare, planul rămâne pe ecran. **Deschide execuția** trece la monitorizarea livrărilor. Când revii în **Planificare**, se deschide ultimul plan disponibil pentru ziua aleasă. **Opriri de planificat** revine la pinurile eligibile pentru un calcul nou.
+
+Cu **Formează rutele manual**, repartizează opririle pe ture și ordonează-le. Serverul calculează timpii pe rețeaua rutieră, verifică ferestrele, pauzele, capacitățile și celelalte constrângeri și păstrează ordinea aleasă. Propunerea rezultată folosește aceeași verificare înainte de publicare ca planul automat.
+
+Calculul automat ține cont de costurile fixe, de distanță și de timp încă de la repartizare. Pentru ordinea propusă, aplicația păstrează o plecare mai târzie când respectă ferestrele și reduce costul estimat fără a amâna întoarcerea. Verifică valorile per vehicul în **Flotă și ture** pentru ca estimarea să reflecte costurile firmei.
+
 ### Timpul de planificare
 
 Când începi să organizezi livrările, alege ziua în **Planificare** și apasă **Începe măsurarea** înainte de primul calcul. Firma poate avea o măsurare deschisă pentru planul general al zilei și câte una pentru fiecare rută aflată în revizie. Măsurarea pornește la ora serverului, rămâne vizibilă după reîncărcarea paginii și se păstrează între recalculări.
@@ -166,9 +174,9 @@ Pentru o rută istorică închisă cu o livrare încă alocată, dispecerul poat
 
 ## Filtre, istoric și corectarea pinurilor
 
-În **Livrări**, filtrele de eligibilitate, execuție și sursă sunt salvate în browser pentru perechea cont–firmă. **Resetează filtrele** revine la selecția completă. Textul căutării rămâne temporar și se aplică livrărilor de pe pagina curentă.
+În **Livrări**, filtrele sunt salvate în browser pentru perechea cont–firmă. **Mărime după greutate** arată livrările mici până la prag inclusiv, livrările mari peste prag și livrările fără greutate în opțiunea proprie. Pragul inițial este 30 kg și poate fi modificat. Filtrul se aplică înainte de paginare. **Resetează filtrele** revine la selecția completă. Textul căutării rămâne temporar și se aplică livrărilor de pe pagina curentă.
 
-**Istoric** arată evenimentele înregistrate pentru livrare, în ordinea recepției. Pentru tentative, dialogul păstrează și ora raportată de curier. Importurile și modificările din sursă sunt înregistrate în cronologie începând cu V23. Pentru livrările istorice, cronologia folosește evenimentele operaționale deja disponibile și revizia curentă a sursei.
+**Istoric** arată evenimentele înregistrate pentru livrare, în ordinea recepției. **În mașină la curier** apare din confirmarea încărcării rutei, iar **În proces de livrare** apare când curierul alege **Începe serviciul**. Dialogul păstrează și ora raportată de curier atunci când evenimentul o înregistrează. Importurile și modificările din sursă sunt înregistrate în cronologie începând cu V23. Pentru livrările istorice, cronologia folosește evenimentele operaționale deja disponibile și revizia curentă a sursei.
 
 Pentru mai multe adrese, alege **Corectează pinuri în lot** și deschide **Pregătește pinul** pentru fiecare livrare. Alege sau corectează pinul pe hartă, apoi adaugă-l în lot. **Verifică lotul** arată adresele și coordonatele înainte de salvare. Confirmarea aplică până la 20 de pinuri într-o singură tranzacție. Dacă o livrare s-a schimbat, verifică din nou rândul evidențiat sau elimină-l din lot înainte de o nouă confirmare.
 
@@ -188,7 +196,11 @@ La următorul import, selectează șablonul firmei și previzualizează fișieru
 
 ## Itinerarul de rezervă pentru curier
 
+Harta apare direct în **Ruta mea**, pentru fiecare rută atribuită. Când telefonul pierde conexiunea, harta afișează traseul și opririle din copia descărcată.
+
 În ecranul **Ruta mea**, **Waze** și **Google Maps** deschid coordonatele opririi active la alegerea curierului. Linkurile transmit doar latitudinea și longitudinea destinației. Furnizorul își stabilește traseul până la oprirea respectivă. Planul și ordinea opririlor rămân în RouteBridge. Disponibilitatea navigației depinde de aplicația furnizorului, conexiune și hărțile disponibile pe telefon. [Waze Deep Links](https://developers.google.com/waze/deeplinks) · [Google Maps URLs](https://developers.google.com/maps/documentation/urls/get-started)
+
+**Ruta pe hartă** afișează traseul publicat și opririle numerotate ale curierului conectat. În modul offline afișează traseul descărcat pe un fundal simplu.
 
 În **Ruta mea → Detalii rută**, alege **Descarcă itinerarul**. Fișierul HTML poate fi deschis sau imprimat după descărcare, inclusiv fără conexiune. Numele fișierului și antetul identifică ziua, ruta și versiunea. Antetul afișează și planul cu revizia folosită la publicare, fusul orar și momentul primirii datelor pe dispozitiv.
 
@@ -202,15 +214,17 @@ Ieșirea din cont ascunde ruta și curăță copia locală în browser, inclusiv
 
 ## Dovezi de livrare
 
-În PWA, deschide oprirea cu rezultat înregistrat și alege **Dovezi**. Poți salva o fotografie JPEG sau PNG de cel mult 5 MiB și, pentru o predare, o semnătură PNG de cel mult 1 MiB. Desenul devine persistent când alegi **Salvează semnătura**. Poți închide dialogul după ce dovada apare ca salvată pe telefon.
+În PWA, după **Confirmă încărcarea**, deschide **Acte la încărcare → Scanează un act**. Pentru actele de la destinație, deschide **Dovezi** în oprirea cu rezultatul înregistrat. Actele se capturează cu camera ca imagini JPEG sau PNG, de cel mult 5 MiB fiecare.
+
+După o predare, deschide **Semnează primirea**. Destinatarul introduce prenumele și numele de familie și semnează pe telefon. **Salvează semnătura** păstrează numele și desenul PNG de cel mult 1 MiB ca o singură dovadă. Poți închide dialogul când dovada apare ca salvată pe telefon.
 
 La reconectare, PWA sincronizează mai întâi rezultatul. O dovadă pentru un rezultat acceptat se leagă la tentativă. Dacă rezultatul ajunge la reconciliere, fișierul se leagă la evenimentul respectiv, fără să înregistreze o predare sau o încasare. În ambele cazuri, PWA elimină copia din coada telefonului după confirmarea fișierului de către server. O trimitere întreruptă se reia când aplicația poate rula din nou cu acces la rețea.
 
-CI rulează `tests/pwa-offline-browser.mjs` în WebKit pe o firmă sintetică. Proba verifică salvarea fotografiei împreună cu rezultatul și rambursul offline, reîncărcarea aplicației și confirmarea lor unică după reconectare. Aceeași probă se poate rula în Chromium cu argumentul `chromium`. [Proba de browser](../tests/pwa-offline-browser.mjs)
+CI rulează `tests/pwa-offline-browser.mjs` în WebKit pe o firmă sintetică. Proba pornește de la planul manual și verifică modurile hărții și publicarea. În PWA verifică harta descărcată, actele, fotografia, confirmarea semnată, rezultatul și rambursul, cu redeschidere offline și sincronizare unică după reconectare. Aceeași probă se poate rula în Chromium cu argumentul `chromium`. [Proba de browser](../tests/pwa-offline-browser.mjs)
 
 În **Dovezi salvate pe telefon** poți verifica fișierele rămase, reîncerca trimiterea sau elimina local un fișier cu confirmare. Opțiunea de a descărca o copie scrie fișierul în descărcările dispozitivului. Folosește-o în procedura de recuperare agreată cu firma. Coada este separată pe firmă și cont, persistă după logout și are o limită de 100 de fișiere sau 50 MiB. Sistemul de operare sau browserul poate elimina stocarea aplicației. Un rezultat respins rămâne cu dovada locală pentru verificare.
 
-În **Execuție**, dispecerul poate deschide dovezile unei opriri sau ale unui eveniment din **Evenimente de reconciliat**. Fiecare tentativă sau eveniment acceptă până la patru dovezi disponibile sau în curs de încărcare. Exportul firmei include metadatele și legătura cu tentativa sau evenimentul. Fișierele disponibile sunt păstrate în volum privat și incluse în copia de siguranță.
+În **Execuție**, dispecerul poate deschide actele de încărcare ale rutei și dovezile opririi sau ale evenimentului din **Evenimente de reconciliat**. Fiecare încărcare, tentativă sau eveniment acceptă până la patru dovezi disponibile ori în curs de încărcare. Exportul firmei include metadatele și legătura cu contextul operațional. Fișierele disponibile sunt păstrate în volum privat și incluse în copia de siguranță.
 
 ### Aplicarea unui rezultat la reconciliere
 

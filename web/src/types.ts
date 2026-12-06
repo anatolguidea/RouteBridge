@@ -36,10 +36,11 @@ export type RouteReplacement={route_id:string;route_version:number}
 export type ActivePlanningTime={id:string;started_at:string}
 export type PlanningInputs = {
   depots:Pick<Depot,'id'|'name'|'lat'|'lon'>[];
-  stops:(Pick<Delivery,'id'|'external_id'|'raw_text'>&{lat:number;lon:number})[];
+  stops:(Pick<Delivery,'id'|'external_id'|'raw_text'|'required'>&{lat:number;lon:number})[];
   shifts:Pick<Shift,'id'|'vehicle_name'|'driver_name'>[];
   stop_count:number;shift_count:number;max_stops:number;max_shifts:number;
   planning_time?:ActivePlanningTime|null;
+  allow_optional_omissions?:boolean;
   replacement?:RouteReplacement&{changes:{id:string;external_id:string;raw_text:string;state:'blocked'|'cancelled'|'excluded'|'moved'}[]}
 }
 export type PlanStopLabel={external_id:string;raw_text?:string;window_rule?:'service_start'|'service_end'}
@@ -56,7 +57,7 @@ export type Plan = {id:string;draft_revision:number;state:string;error_code:stri
     selection?:{date:string;depot_id:string;filter:'READY_UNALLOCATED'|'ROUTE_REVISION';cutoff_at:string};
     horizon_start_utc:string;timezone?:string};
   result:null|{status:string;routes:RouteProposal[];unassigned:{id:string;reason:string}[];solver_ms:number;matrix_ms:number;matrix_version:string;
-    omission_penalty_scaled?:number};
+    solver_version?:string;omission_penalty_scaled?:number;schedule_savings_scaled?:number};
   changes?:{new_deliveries:string[];backlog_hash:string;changed_deliveries:string[];fleet_changed:boolean;settings_changed?:boolean;route_changed?:boolean;
     routing_changed?:boolean}}
 export type Job = {id:string;state:string;kind:string;error_code:string|null;created_at:string;total?:string|null;payload_purged_at?:string|null;
