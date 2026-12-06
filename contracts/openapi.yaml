@@ -1128,11 +1128,12 @@ paths:
         '409': {$ref: '#/components/responses/Problem'}
   /v1/proofs:
     get:
-      summary: Listează dovezile unei tentative sau ale unui eveniment de reconciliere
-      description: Folosește exact unul dintre cei doi identificatori.
+      summary: Listează dovezile unei tentative, ale unui eveniment de reconciliere sau ale încărcării unei rute
+      description: Folosește exact un identificator.
       parameters:
         - {name: attempt_id, in: query, schema: {type: string, format: uuid}}
         - {name: reconciliation_event_id, in: query, schema: {type: string, format: uuid}}
+        - {name: loading_route_id, in: query, schema: {type: string, format: uuid}}
       responses:
         '200':
           description: Dovezile accesibile în firma activă
@@ -1149,16 +1150,18 @@ paths:
                       required: [id, kind, media_type, size_bytes, held]
                       properties:
                         id: {type: string, format: uuid}
-                        kind: {enum: [PHOTO, SIGNATURE]}
+                        kind: {enum: [PHOTO, SIGNATURE, DOCUMENT, RECEIPT]}
                         media_type: {enum: [image/jpeg, image/png]}
                         size_bytes: {type: integer}
+                        signer_first_name: {type: [string, 'null']}
+                        signer_last_name: {type: [string, 'null']}
                         held: {type: boolean, description: Dovada este protejată de eliminare}
         '400': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
         '404': {$ref: '#/components/responses/Problem'}
   /v1/proofs/upload-intents:
     post:
-      summary: Alocă o încărcare temporară pentru o fotografie sau semnătură
+      summary: Alocă o încărcare temporară pentru o fotografie, un act sau o confirmare semnată
       description: O semnătură cere un rezultat de predare. Dovezile de reconciliere urmează rezultatul înregistrat pentru oprire. Retrimiterea aceluiași proof_id permite reluarea sau reînnoirea încărcării. Un identificator trimis spre eliminare primește 410.
       parameters: [{$ref: '#/components/parameters/OfflineScope'}]
       requestBody:
@@ -1171,22 +1174,39 @@ paths:
               oneOf:
                 - required: [attempt_id]
                 - required: [reconciliation_event_id]
+                - required: [loading_route_id]
               properties:
                 proof_id: {type: string, format: uuid}
                 attempt_id: {type: string, format: uuid}
                 reconciliation_event_id: {type: string, format: uuid}
-                kind: {enum: [PHOTO, SIGNATURE], default: PHOTO}
+                loading_route_id: {type: string, format: uuid}
+                kind: {enum: [PHOTO, SIGNATURE, DOCUMENT, RECEIPT], default: PHOTO}
+                signer_first_name: {type: string, minLength: 1, maxLength: 80}
+                signer_last_name: {type: string, minLength: 1, maxLength: 80}
                 media_type: {enum: [image/jpeg, image/png]}
                 size_bytes: {type: integer, minimum: 8, maximum: 5242880}
               allOf:
                 - if:
                     required: [kind]
                     properties:
-                      kind: {const: SIGNATURE}
+                      kind: {enum: [SIGNATURE, RECEIPT]}
                   then:
                     properties:
                       media_type: {const: image/png}
                       size_bytes: {maximum: 1048576}
+                - if:
+                    required: [kind]
+                    properties:
+                      kind: {const: RECEIPT}
+                  then: {required: [signer_first_name, signer_last_name]}
+                  else:
+                    not:
+                      anyOf: [{required: [signer_first_name]}, {required: [signer_last_name]}]
+                - if: {required: [loading_route_id]}
+                  then:
+                    required: [kind]
+                    properties:
+                      kind: {const: DOCUMENT}
       responses:
         '201': {description: Identificator și cale de upload privată, valabilă 600 de secunde}
         '400': {$ref: '#/components/responses/Problem'}

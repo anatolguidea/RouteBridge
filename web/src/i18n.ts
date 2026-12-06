@@ -58,6 +58,8 @@ const labels:Record<string,[string,string]>={
  LOCAL_DB_BLOCKED:['Închide celelalte file RouteBridge și reîncarcă pentru a actualiza stocarea locală.','Закройте другие вкладки RouteBridge и обновите страницу для обновления хранилища.'],
  OFFLINE_SCOPE_CHANGED:['Reintră în contul și firma în care ai salvat datele pentru a le sincroniza.','Войдите в аккаунт и компанию, где данные были сохранены.'],
  INVALID_SIGNATURE_IMAGE:['Imaginea semnăturii nu a fost acceptată. Șterge și semnează din nou.','Изображение подписи не принято. Очистите поле и распишитесь ещё раз.'],
+ INVALID_DOCUMENT_IMAGE:['Actul trebuie să fie o imagine JPEG sau PNG lizibilă.','Загрузите читаемый документ в формате JPEG или PNG.'],
+ INVALID_RECEIPT_SIGNER:['Introdu prenumele și numele de familie ale destinatarului.','Введите имя и фамилию получателя.'],
  SIGNATURE_ENCODING_FAILED:['Semnătura nu a putut fi pregătită. Încearcă din nou.','Не удалось подготовить подпись. Попробуйте ещё раз.'],
  UPLOAD_INTENT_EXPIRED:['Sesiunea de încărcare a expirat. Trimite din nou dovada.','Время загрузки истекло. Отправьте подтверждение ещё раз.'],
  SIGNATURE_REQUIRES_DELIVERY:['Semnătura se poate adăuga după confirmarea predării.','Подпись можно добавить после подтверждения доставки.'],

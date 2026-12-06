@@ -88,6 +88,7 @@ export function Dispatch({query,profile,revision,refresh,onRevise}:{query:string
           </>:l('În așteptarea primului eveniment de la curier','Ожидается первое событие от курьера')}
         </p>
         {route.cargo&&<RouteCargo cargo={route.cargo}/>}
+        {route.loaded_at&&<ProofButton loadingRoute={route.id} manage={profile.role==='OWNER'&&canChange}/>}
         <div className="table-scroll"><table className="dispatch-stops" role="table"><thead role="rowgroup"><tr role="row">
           <th scope="col" role="columnheader">{l('Oprire','Остановка')}</th><th scope="col" role="columnheader">{l('Oră estimată','Плановое время')}</th>
           <th scope="col" role="columnheader">{l('Destinație','Адрес')}</th><th scope="col" role="columnheader">{l('Stare','Статус')}</th>

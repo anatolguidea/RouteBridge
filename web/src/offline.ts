@@ -4,9 +4,11 @@ export type EventType='DOWNLOADED'|'ACCEPTED'|'LOADED'|'SERVICE_STARTED'|'DELIVE
 type EventPayload={event_id:string;route_id:string;route_version:number;type:EventType;occurred_at:string;sequence:number;
   stop_id?:string;delivery_id?:string;attempt_id?:string;cash_minor?:number;currency?:string;payment_method?:PaymentMethod;reason?:string}
 export type LocalEvent={id:string;scope:string;payload:EventPayload;status:'LOCAL'|'ACCEPTED'|'RECONCILE'|'REJECTED';code?:string;applied?:boolean}
-export type ProofKind='PHOTO'|'SIGNATURE'
-type ProofDraft={id:string;attempt:string;eventId?:string;kind:ProofKind;image:Blob}
-export type LocalProof=ProofDraft&{scope:string;savedAt:number;code?:string}
+export type ProofKind='PHOTO'|'SIGNATURE'|'DOCUMENT'|'RECEIPT'
+type ProofTarget={attempt:string;loadingRoute?:never}|{loadingRoute:string;attempt?:never}
+type ProofDetails={id:string;eventId?:string;kind:ProofKind;image:Blob;signerFirstName?:string;signerLastName?:string}
+type ProofDraft=ProofTarget&ProofDetails
+export type LocalProof=ProofDetails&{attempt?:string;loadingRoute?:string;scope:string;savedAt:number;code?:string}
 type StoredProof=LocalProof|(Omit<LocalProof,'image'>&{bytes:ArrayBuffer;mediaType:string})
 type Metadata={key:string;profile?:Profile;routes?:Route[];date?:string;until?:number;seq?:number;device?:string}
 const routeCacheLifetime=36_000_000
@@ -14,8 +16,8 @@ export type RouteCopy={items:Route[];receivedAt:number;cached:boolean}
 let opening:Promise<IDBDatabase>|undefined
 function database() {
   opening ??=new Promise((resolve,reject)=>{
-    // Version 3 keeps older tabs from reading proof rows saved as bytes by newer builds.
-    const request=indexedDB.open('routebridge-offline',3)
+    // Older tabs must reload before reading the new kinds and route-level proof targets.
+    const request=indexedDB.open('routebridge-offline',4)
     let blocked=false
     request.onupgradeneeded=event=>{
       const db=request.result
@@ -138,8 +140,9 @@ export async function proofsOf(p:Profile) {
 }
 
 export async function saveProof(p:Profile,draft:ProofDraft) {
-  const maxSize=(draft.kind==='PHOTO'?5:1)*1024**2
-  if(!['image/jpeg','image/png'].includes(draft.image.type)||(draft.kind==='SIGNATURE'&&draft.image.type!=='image/png'))
+  const signed=draft.kind==='SIGNATURE'||draft.kind==='RECEIPT'
+  const maxSize=(signed?1:5)*1024**2
+  if(!['image/jpeg','image/png'].includes(draft.image.type)||(signed&&draft.image.type!=='image/png'))
     throw new Error('INVALID_PROOF_TYPE')
   if(draft.image.size<8||draft.image.size>maxSize)throw new Error('LOCAL_PROOF_SIZE')
   const {image,...metadata}=draft
@@ -151,9 +154,11 @@ export async function saveProof(p:Profile,draft:ProofDraft) {
   const event=draft.eventId?await request(tx.objectStore('events').get(draft.eventId)) as LocalEvent|undefined:undefined
   const existing=await request(store.index('scope').getAll(owner)) as StoredProof[]
   if(!active||scope(active)!==owner||localStorage.getItem(signedOutKey))throw new Error('OFFLINE_SCOPE_CHANGED')
-  if(draft.eventId&&(!event||event.scope!==owner||event.payload.attempt_id!==draft.attempt))throw new Error('LOCAL_PROOF_EVENT_MISSING')
+  if(draft.eventId&&(!event||event.scope!==owner||(draft.loadingRoute
+    ?event.payload.route_id!==draft.loadingRoute||event.payload.type!=='LOADED':event.payload.attempt_id!==draft.attempt)))
+    throw new Error('LOCAL_PROOF_EVENT_MISSING')
   if(existing.some(item=>item.id===draft.id)){await complete;return}
-  if(existing.filter(item=>item.attempt===draft.attempt).length>=4)throw new Error('PROOF_LIMIT')
+  if(existing.filter(item=>item.attempt===draft.attempt&&item.loadingRoute===draft.loadingRoute).length>=4)throw new Error('PROOF_LIMIT')
   if(existing.length>=100||existing.reduce((total,item)=>total+('image' in item?item.image.size:item.bytes.byteLength),0)+bytes.byteLength>50*1024**2)
     throw new Error('LOCAL_PROOF_LIMIT')
   store.add({...metadata,bytes,mediaType:image.type,scope:owner,savedAt:Date.now()} satisfies StoredProof)
@@ -247,14 +252,16 @@ async function sendProofs(p:Profile,headers:Record<string,string>) {
     if(!navigator.onLine||localStorage.getItem(signedOutKey))return
     const event=proof.eventId?events.get(proof.eventId):undefined
     if(event?.status==='LOCAL')continue
-    if((proof.eventId&&!event)||event?.status==='REJECTED') {
+    if((proof.eventId&&!event)||event?.status==='REJECTED'||proof.loadingRoute&&event?.status==='RECONCILE') {
       await changeLocalProof(p,proof.id,'BLOCK',event?.code||'LOCAL_PROOF_EVENT_MISSING')
       continue
     }
-    const target=event?.status==='RECONCILE'?{reconciliation_event_id:event.id}:{attempt_id:proof.attempt}
+    const target=proof.loadingRoute?{loading_route_id:proof.loadingRoute}:
+      event?.status==='RECONCILE'?{reconciliation_event_id:event.id}:{attempt_id:proof.attempt}
     try {
       const intent=await post<{upload_url:string}>('/v1/proofs/upload-intents',{
-        ...target,proof_id:proof.id,kind:proof.kind,media_type:proof.image.type,size_bytes:proof.image.size
+        ...target,proof_id:proof.id,kind:proof.kind,media_type:proof.image.type,size_bytes:proof.image.size,
+        ...(proof.kind==='RECEIPT'&&{signer_first_name:proof.signerFirstName,signer_last_name:proof.signerLastName})
       },undefined,headers)
       if(localStorage.getItem(signedOutKey))return
       await api(intent.upload_url,{method:'PUT',headers:{...headers,'Content-Type':proof.image.type},body:proof.image})

@@ -214,7 +214,9 @@ Ieșirea din cont ascunde ruta și curăță copia locală în browser, inclusiv
 
 ## Dovezi de livrare
 
-În PWA, deschide oprirea cu rezultat înregistrat și alege **Dovezi**. Poți salva o fotografie JPEG sau PNG de cel mult 5 MiB și, pentru o predare, o semnătură PNG de cel mult 1 MiB. Desenul devine persistent când alegi **Salvează semnătura**. Poți închide dialogul după ce dovada apare ca salvată pe telefon.
+În PWA, după **Confirmă încărcarea**, deschide **Acte la încărcare → Scanează un act**. Pentru actele de la destinație, deschide **Dovezi** în oprirea cu rezultatul înregistrat. Actele se capturează cu camera ca imagini JPEG sau PNG, de cel mult 5 MiB fiecare.
+
+După o predare, deschide **Semnează primirea**. Destinatarul introduce prenumele și numele de familie și semnează pe telefon. **Salvează semnătura** păstrează numele și desenul PNG de cel mult 1 MiB ca o singură dovadă. Poți închide dialogul când dovada apare ca salvată pe telefon.
 
 La reconectare, PWA sincronizează mai întâi rezultatul. O dovadă pentru un rezultat acceptat se leagă la tentativă. Dacă rezultatul ajunge la reconciliere, fișierul se leagă la evenimentul respectiv, fără să înregistreze o predare sau o încasare. În ambele cazuri, PWA elimină copia din coada telefonului după confirmarea fișierului de către server. O trimitere întreruptă se reia când aplicația poate rula din nou cu acces la rețea.
 
@@ -222,7 +224,7 @@ CI rulează `tests/pwa-offline-browser.mjs` în WebKit pe o firmă sintetică. P
 
 În **Dovezi salvate pe telefon** poți verifica fișierele rămase, reîncerca trimiterea sau elimina local un fișier cu confirmare. Opțiunea de a descărca o copie scrie fișierul în descărcările dispozitivului. Folosește-o în procedura de recuperare agreată cu firma. Coada este separată pe firmă și cont, persistă după logout și are o limită de 100 de fișiere sau 50 MiB. Sistemul de operare sau browserul poate elimina stocarea aplicației. Un rezultat respins rămâne cu dovada locală pentru verificare.
 
-În **Execuție**, dispecerul poate deschide dovezile unei opriri sau ale unui eveniment din **Evenimente de reconciliat**. Fiecare tentativă sau eveniment acceptă până la patru dovezi disponibile sau în curs de încărcare. Exportul firmei include metadatele și legătura cu tentativa sau evenimentul. Fișierele disponibile sunt păstrate în volum privat și incluse în copia de siguranță.
+În **Execuție**, dispecerul poate deschide actele de încărcare ale rutei și dovezile opririi sau ale evenimentului din **Evenimente de reconciliat**. Fiecare încărcare, tentativă sau eveniment acceptă până la patru dovezi disponibile ori în curs de încărcare. Exportul firmei include metadatele și legătura cu contextul operațional. Fișierele disponibile sunt păstrate în volum privat și incluse în copia de siguranță.
 
 ### Aplicarea unui rezultat la reconciliere
 

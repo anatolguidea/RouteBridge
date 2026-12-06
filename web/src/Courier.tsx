@@ -7,7 +7,7 @@ import {label,savedOnPhone,useLanguage,type Language} from './i18n'
 import {cachedRoutes,changeLocalProof,enqueue,eventsOf,flush,proofsOf,rememberAppliedEvents,routeCopyExpired,routeCopyExpiresAt,saveRoutes,
   type EventType,type LocalEvent,type LocalProof,type RouteCopy} from './offline'
 import type {CollectedPayment,PaymentMethod,Profile,Route,Stop} from './types'
-import {ProofButton} from './ProofButton'
+import {ProofButton,proofLabel} from './ProofButton'
 import {PaymentMethodField} from './PaymentMethodField'
 import {RouteCargo} from './RouteCargo'
 import {downloadItinerary} from './routeItinerary'
@@ -273,6 +273,8 @@ export function Courier({profile,onLogout,onTenant,language,onLanguage}:{profile
         routes.map(route=>{
           const accepted=!!route.accepted_at||local(route,'ACCEPTED')
           const loaded=!!route.loaded_at||local(route,'LOADED')
+          const loadEvent=route.loaded_at?undefined:events.find(event=>event.payload.route_id===route.id&&
+            event.payload.route_version===route.version&&event.payload.type==='LOADED'&&['LOCAL','ACCEPTED'].includes(event.status))
           const completed=route.stops.filter(stop=>{
             const event=stopEvent(route,stop)
             return removed(stop)||!!stop.attempt_outcome||event?.status==='ACCEPTED'||event?.status==='LOCAL'
@@ -307,6 +309,8 @@ export function Courier({profile,onLogout,onTenant,language,onLanguage}:{profile
                     lines={route.geometry?.coordinates.length?[{geometry:route.geometry,color:ROUTE_COLORS[0]}]:[]}/>
                 </Suspense>
               </section>
+              {loaded&&<ProofButton loadingRoute={route.id} online={online}
+                capture={{profile,event:loadEvent,files:proofs,onSaved:()=>void reload()}}/>}
               <details className="driver-itinerary">
                 <summary>{l('Detalii rută','Сведения о маршруте')}</summary>
                 <dl><div><dt>{l('ID rută','ID маршрута')}</dt><dd>{route.id}</dd></div>
@@ -342,7 +346,7 @@ export function Courier({profile,onLogout,onTenant,language,onLanguage}:{profile
       <Failure error={proofError}/>
       {proofs.length?<ul className="plain-list proof-items">
         {proofs.map(item=><li key={item.id} className="proof-retention-item">
-          <div className="proof-file-line"><strong>{item.kind==='SIGNATURE'?l('Semnătură','Подпись'):l('Fotografie','Фото')}</strong>
+          <div className="proof-file-line"><strong>{proofLabel(item.kind,l)}</strong>
             <time dateTime={new Date(item.savedAt).toISOString()}>
               {new Intl.DateTimeFormat(locale,{dateStyle:'short',timeStyle:'short',timeZone:profile.timezone}).format(item.savedAt)}</time></div>
           <span>{item.code?label(item.code,l):l('Așteaptă sincronizarea','Ожидает синхронизации')}</span>
