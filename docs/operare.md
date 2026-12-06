@@ -98,6 +98,14 @@ Pentru o alertă de coadă, identifică mai întâi tipul de job și verifică u
 
 În **Planificare**, starea calculului se actualizează pe măsură ce workerul pregătește datele, calculează distanțele și timpii, repartizează opririle și verifică rezultatul. Afișajul distinge așteptarea inițială de o reîncercare și prezintă cauza disponibilă dacă execuția eșuează. Calculele încheiate înainte de V21 apar în istoric fără etapă.
 
+Înainte de calcul, harta arată depozitul și pinurile eligibile. După calcul poți alege **Pinuri**, **Rute** sau **Pinuri și rute**. În vederea combinată, opririle repartizate au numărul din rută, iar cele rămase în plan apar ca pinuri simple.
+
+După publicare, planul rămâne pe ecran. **Deschide execuția** trece la monitorizarea livrărilor. Când revii în **Planificare**, se deschide ultimul plan disponibil pentru ziua aleasă. **Opriri de planificat** revine la pinurile eligibile pentru un calcul nou.
+
+Cu **Formează rutele manual**, repartizează opririle pe ture și ordonează-le. Serverul calculează timpii pe rețeaua rutieră, verifică ferestrele, pauzele, capacitățile și celelalte constrângeri și păstrează ordinea aleasă. Propunerea rezultată folosește aceeași verificare înainte de publicare ca planul automat.
+
+Calculul automat ține cont de costurile fixe, de distanță și de timp încă de la repartizare. Pentru ordinea propusă, aplicația păstrează o plecare mai târzie când respectă ferestrele și reduce costul estimat fără a amâna întoarcerea. Verifică valorile per vehicul în **Flotă și ture** pentru ca estimarea să reflecte costurile firmei.
+
 ### Timpul de planificare
 
 Când începi să organizezi livrările, alege ziua în **Planificare** și apasă **Începe măsurarea** înainte de primul calcul. Firma poate avea o măsurare deschisă pentru planul general al zilei și câte una pentru fiecare rută aflată în revizie. Măsurarea pornește la ora serverului, rămâne vizibilă după reîncărcarea paginii și se păstrează între recalculări.

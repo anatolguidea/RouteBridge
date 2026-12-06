@@ -45,6 +45,9 @@ export function PlanReview({plan,names,labels,timezone}:{plan:Plan;names:Map<str
         <div><dt>{l('Distanță totală','Общее расстояние')}</dt><dd>{distance(totals.meters)}</dd></div>
         <div><dt>{l('Durată cumulată','Суммарное время')}</dt><dd>{duration(totals.seconds)}</dd></div>
       </dl>
+      {!!plan.result.schedule_savings_scaled&&<p className="plan-penalty">
+        {l('Economie estimată prin reducerea așteptării','Расчётная экономия за счёт сокращения ожидания')} {cost(plan.result.schedule_savings_scaled)}
+      </p>}
       {penalty>0&&<p className="plan-penalty">
         {l('Penalizare pentru omisiuni în calcul','Штраф за пропуски в расчёте')} {cost(penalty)}
       </p>}

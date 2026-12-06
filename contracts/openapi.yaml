@@ -767,9 +767,9 @@ paths:
         - {$ref: '#/components/parameters/Day'}
         - {name: replaces_route_id, in: query, schema: {type: string, format: uuid}}
       responses:
-        '200': {description: Calculele firmei active}
+        '200': {description: 'Calculele firmei active. Fiecare calcul informează prin replaces_route_id ce rută revizuiește, dacă este cazul.'}
     post:
-      summary: Creează un snapshot și un job de optimizare
+      summary: Creează o propunere optimizată sau verifică o repartizare manuală
       description: O revizie păstrează ruta inițială în serviciu cât timp este calculată noua propunere.
       parameters: [{$ref: '#/components/parameters/Idempotency'}]
       requestBody:
@@ -784,9 +784,25 @@ paths:
                 depot_id: {type: string, format: uuid}
                 search_budget_seconds: {type: integer, minimum: 1, maximum: 60, default: 30}
                 locks: {type: object, additionalProperties: {type: string, format: uuid}}
+                manual_routes:
+                  type: array
+                  minItems: 1
+                  maxItems: 10
+                  items:
+                    type: object
+                    required: [vehicle, stop_ids]
+                    properties:
+                      vehicle: {type: string, format: uuid, description: ID-ul turei selectate}
+                      stop_ids:
+                        type: array
+                        minItems: 1
+                        maxItems: 200
+                        uniqueItems: true
+                        items: {type: string, format: uuid, description: ID-ul livrării în ordinea vizitei}
                 replacement: {$ref: '#/components/schemas/RouteReplacement'}
       responses:
         '202': {$ref: '#/components/responses/Accepted'}
+        '400': {$ref: '#/components/responses/Problem'}
         '409': {$ref: '#/components/responses/Problem'}
         '429': {$ref: '#/components/responses/TechnicalLimit'}
   /v1/planning-time:

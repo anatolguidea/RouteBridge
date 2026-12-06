@@ -116,10 +116,11 @@ final class Planning {
                 "stop_count",deliveries.isEmpty()?0:deliveries.getFirst().get("total"),
                 "shift_count",shifts.isEmpty()?0:shifts.getFirst().get("total"),
                 "stops",deliveries.stream().map(row->Map.of("id",row.get("id"),"external_id",row.get("external_id"),
-                    "raw_text",row.get("raw_text"),"lat",row.get("lat"),"lon",row.get("lon"))).toList(),
+                    "raw_text",row.get("raw_text"),"lat",row.get("lat"),"lon",row.get("lon"),"required",row.get("required"))).toList(),
                 "shifts",shifts.stream().map(row->Map.of("id",row.get("id"),"vehicle_name",row.get("vehicle_name"),
                     "driver_name",row.get("driver_name"))).toList()));
             result.put("planning_time",planningTime.active(tenant,day,replaces).orElse(null));
+            result.put("allow_optional_omissions",settings.current(tenant).optionalOmissions());
             if (revision!=null) result.put("replacement",Map.of(
                 "route_id",replaces,"route_version",version,"changes",revision.stops.stream()
                     .filter(stop->!"ready".equals(stop.get("state"))).toList()));
@@ -222,6 +223,11 @@ final class Planning {
                 }
             }
             if (locks.isObject() && locks.size()!=appliedLocks.size()) throw Problem.bad("UNKNOWN_DELIVERY_LOCK");
+            if (request.has("manual_routes")) {
+                var edits=request.get("manual_routes");
+                DraftRoutes.validateSelection(snapshot,edits);
+                snapshot.set("manual_routes",edits);
+            }
             this.budget.consume(actor.tenant(),TechnicalBudget.Resource.PLANNING_REQUESTS,1);
             String hash=db.hash(snapshot);
             snapshot.put("input_hash",hash);
@@ -255,31 +261,56 @@ final class Planning {
         long matrixMs=(System.nanoTime()-matrixStart)/1_000_000;
         metrics.planningTime("matrix",matrixMs);
         ObjectNode solverInput=input.deepCopy();
-        solverInput.remove(List.of("depot","date","demo","timezone","planning_version","allow_optional_omissions","review","replacement","selection"));
+        solverInput.remove(List.of("depot","date","demo","timezone","planning_version","allow_optional_omissions","review","replacement","selection","manual_routes"));
         for (JsonNode stop:solverInput.path("stops")) ((ObjectNode)stop).remove(List.of("lat","lon"));
         solverInput.setAll(matrix);
         if (!jobs.planPhase(work,Jobs.PlanPhase.SOLVER)) return;
-        ObjectNode solution=(ObjectNode)roads.solve(solverInput);
+        boolean manual=input.has("manual_routes");
+        ObjectNode solution=manual?DraftRoutes.build(db,solverInput,input.path("manual_routes")):(ObjectNode)roads.solve(solverInput);
         if (!jobs.planPhase(work,Jobs.PlanPhase.VALIDATION)) return;
         if (solution.has("solver_ms")) metrics.planningTime("solver",solution.path("solver_ms").asLong());
-        solution.put("matrix_ms",matrixMs);
         if (feasible(solution)) {
             PlanValidator.verify(solverInput,solution);
+            if (!manual && !solution.path("routes").isEmpty()) solution=compactIfCheaper(solverInput,solution);
             if (solution.path("routes").isEmpty()) solution.put("status","NO_ROUTES");
             var nodes=PlanValidator.byId(input.path("stops"));
             for (JsonNode route:solution.path("routes")) {
                 if (!jobs.heartbeat(work)) return;
-                var coords=new ArrayList<Roads.Point>();
-                coords.add(points.getFirst());
-                route.path("stops").forEach(visit->coords.add(point(nodes.get(visit.path("id").asText()))));
-                coords.add(points.getFirst());
-                ((ObjectNode)route).set("geometry",roads.geometry(coords,matrix.path("matrix_version").asText()));
+                addGeometry((ObjectNode)route,input.path("depot"),nodes,matrix.path("matrix_version").asText());
             }
         }
+        solution.put("matrix_ms",matrixMs);
         metrics.planningResult(solution.path("status").asText());
+        String finalSolution=db.write(solution);
         jobs.finish(work,solution,id->db.run("""
             update planning_jobs set matrix=cast(? as jsonb),solution=cast(? as jsonb) where tenant_id=? and id=?
-            """,db.write(matrix),db.write(solution),work.tenant(),id));
+            """,db.write(matrix),finalSolution,work.tenant(),id));
+    }
+
+    private ObjectNode compactIfCheaper(JsonNode problem,ObjectNode original) {
+        var edits=db.json.createArrayNode();
+        for (var route:original.path("routes")) {
+            var ids=edits.addObject().put("vehicle",route.path("vehicle").asText()).putArray("stop_ids");
+            route.path("stops").forEach(stop->ids.add(stop.path("id").asText()));
+        }
+        try {
+            var candidate=DraftRoutes.build(db,problem,edits);
+            long saved=original.path("objective_scaled").asLong()-candidate.path("objective_scaled").asLong();
+            if (saved<=0) return original;
+            PlanValidator.verify(problem,candidate);
+            return candidate.put("status",original.path("status").asText()).put("solver_version",original.path("solver_version").asText())
+                .put("solver_ms",original.path("solver_ms").asLong()).put("schedule_savings_scaled",saved);
+        } catch (Problem constraint) {
+            return original;
+        }
+    }
+
+    void addGeometry(ObjectNode route,JsonNode depot,Map<String,JsonNode> stops,String matrixVersion) {
+        var points=new ArrayList<Roads.Point>();
+        points.add(point(depot));
+        route.path("stops").forEach(visit->points.add(point(stops.get(visit.path("id").asText()))));
+        points.add(points.getFirst());
+        route.set("geometry",roads.geometry(points,matrixVersion));
     }
 
     static boolean feasible(JsonNode solution) {
@@ -514,10 +545,11 @@ class PlanningApi {
     @GetMapping("/planning-jobs") Map<String,?> list(Principal p,HttpServletRequest req,@RequestParam String date,
         @RequestParam(name="replaces_route_id",required=false) UUID replaces) {
         return Map.of("items",db.rows("""
-            select j.id,j.state,j.error_code,j.created_at,p.plan_date,p.published_at,p.solution->>'status' outcome
+            select j.id,j.state,j.error_code,j.created_at,p.plan_date,p.published_at,p.solution->>'status' outcome,
+                p.snapshot->'replacement'->>'route_id' replaces_route_id
             from jobs j join planning_jobs p on (j.tenant_id,j.id)=(p.tenant_id,p.id)
             where j.tenant_id=? and p.plan_date=? and (cast(? as uuid) is null or p.snapshot->'replacement'->>'route_id'=cast(? as text))
-            order by j.created_at desc limit 25
+            order by j.created_at desc,j.id desc limit 25
             """,actor(p,req).tenant(),Problem.date(date),replaces,replaces));
     }
 
