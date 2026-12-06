@@ -362,3 +362,23 @@ Evenimentele locale rămân asociate firmei, contului și dispozitivului. Sistem
 
 Pentru staging și producție folosește TLS, chei diferite, baze separate, copii criptate, domenii CRM aprobate și audit de acces. Stabilește retenția, procedura de ștergere și contractele cu furnizorii în funcție de pilot. Verificarea bazei pe două firme este inclusă în testul local. Verificarea rolului de migrare și a izolării nivelului de rețea se repetă pe configurația utilizată în producție.
 
+## Importul asistat din extensie
+
+1. Deschide lista CRM în Chrome sau Edge. Apasă **Citește tabelele afișate**, alege tabelul și mapează ID-ul stabil, adresa și data livrării. Dacă o comandă are mai multe livrări, mapează și cheia livrării.
+2. Introdu originea HTTPS a instalației RouteBridge și apasă **Pregătește importul**. Extensia verifică din nou tabelul. Dacă datele ori structura s-au schimbat, cere recitirea și o nouă confirmare.
+3. Deschide RouteBridge, autentifică-te în firma corectă și deschide **Importă livrări**. Redeschide extensia și apasă **Trimite în fila activă**, apoi previzualizează și confirmă importul în aplicație. Lotul pregătit este disponibil 15 minute în sesiunea browserului. Sursa din dialog este originea site-ului citit, iar ID-urile sunt deduplicate în cadrul sursei și firmei.
+
+Acoperirea se referă la tabelul afișat. Pentru pagini virtualizate și tabele paginate folosește profilul API verificat sau un export complet al furnizorului. Când Bitrix24 ori amoCRM sincronizează deja aceeași comandă, verifică potrivirile între surse înainte de planificare. Dacă folosești exporturi CSV și import direct pentru aceeași listă, reconciliază loturile istorice deoarece CSV-ul obișnuit folosește sursa comună de fișiere. [Permisiunile extensiei](https://developer.chrome.com/docs/extensions/develop/concepts/declare-permissions)
+
+## Calificarea pilotului
+
+Pe staging, pregătește un CSV autorizat cu `source_record_id,classification` pentru întreaga selecție accesibilă contului CRM. Cu o conexiune citire-only și mapare deja activate, utilitarul pornește sincronizarea și compară domeniul, ID-urile, clasificările și eventualele duplicate. Pentru eșantionul geografic pregătește minimum 500 de rânduri `delivery_id,segment,lat,lon,radius_m`, unde coordonatele sunt referința verificată și raza este toleranța stabilită pentru fiecare adresă. Utilitarul măsoară răspunsurile aplicației pe segmente și latența p95. Potrivirea în rază și indicatorul furnizorului pentru numărul imobilului se raportează distinct. Adresele ambigue și acuratețea intrării se revizuiesc și manual.
+
+```sh
+python tests/qualify_pilot.py crm UUID_CONEXIUNE /cale/privata/referinta-crm.csv
+python tests/qualify_pilot.py addresses /cale/privata/referinta-adrese.csv
+python tests/verify_osrm.py --stops 200 --vehicles 10 --solver-seconds 30
+```
+
+Configurează `RB_PILOT_BASE`, `RB_PILOT_EMAIL`, `RB_PILOT_PASSWORD` în mediul de lucru autorizat. Proba OSRM folosește `RB_TEST_BASE`, `RB_OSRM_TEST_URL`, `RB_ROAD_OWNER` și `RB_ROAD_PASSWORD` și creează date sintetice în firma de staging dedicată. Repetă benchmarkul la 50, 100 și 200 de opriri, apoi califică scrierea CRM pe un câmp logistic dintr-un lot controlat și verifică recitirea și automatizările. În Bitrix24, mutarea între categorii are propriul eveniment, disponibil prin aplicație. Pentru profilul asistat cu webhook, scanarea periodică verifică și ieșirile dintre categorii. [Evenimente Bitrix24](https://apidocs.bitrix24.com/api-reference/crm/deals/events/index.html) · [API amoCRM](https://www.amocrm.ru/developers/content/crm_platform/leads-api)
+
