@@ -3,6 +3,7 @@ import {ApiError} from './api'
 export type Language='ro'|'ru'
 export type L=(ro:string,ru:string)=>string
 export const LanguageContext=createContext<Language>('ro')
+export const savedOnPhone=['Salvat pe telefon','Сохранено на телефоне'] as const
 export function useLanguage() {
   const lang=useContext(LanguageContext)
   const l:L=(ro,ru)=>lang==='ru'?ru:ro
