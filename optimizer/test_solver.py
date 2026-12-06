@@ -55,3 +55,19 @@ class OptimizerTests(unittest.TestCase):
         self.assertIn(result["status"], ("FEASIBLE", "FEASIBLE_TIME_LIMIT"))
         self.assertEqual(result["unassigned"], [{"id": "b", "reason": "OPTIONAL_UNASSIGNED"}])
 
+    def test_uses_total_operating_cost_to_choose_the_vehicle(self):
+        f = fixture()
+        for stop in f["stops"]:
+            stop["allowed"] = ["shift", "low-time-rate"]
+        slow_rate = f["vehicles"][0]
+        slow_rate.update(cost_per_km_minor=0, cost_per_min_minor=90, fixed_cost_minor=1)
+        low_time_rate = {**slow_rate, "id": "low-time-rate", "cost_per_km_minor": 25,
+                         "cost_per_min_minor": 1, "fixed_cost_minor": 10}
+        f["vehicles"].append(low_time_rate)
+        result = solve(f)
+        self.assertEqual([route["vehicle"] for route in result["routes"]], ["low-time-rate"])
+        route = result["routes"][0]
+        expected = (10 * 3000 + route["distance_meters"] * 25 * 3 + route["duration_seconds"] * 50)
+        self.assertEqual(result["objective_scaled"], expected)
+        self.assertEqual(result["operating_cost_scaled"], expected)
+

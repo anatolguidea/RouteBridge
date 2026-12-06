@@ -78,15 +78,17 @@ def solve(problem):
         [v.get("capacity_cm3") if v.get("capacity_cm3") is not None else total_volume for v in vehicles],
         True, "Volume")
 
+    def trip_seconds(src, dst, loading):
+        if src == dst == 0:
+            return 0
+        service = stops[src - 1]["service_seconds"] if src else loading
+        travel = durations[src][dst]
+        return (HORIZON + 1 if travel is None else travel) + service
+
     time_callbacks = []
     for vehicle in vehicles:
         def time_arc(i, j, loading=vehicle["loading_seconds"]):
-            src, dst = manager.IndexToNode(i), manager.IndexToNode(j)
-            if src == dst == 0:
-                return 0
-            service = stops[src - 1]["service_seconds"] if src else loading
-            travel = durations[src][dst]
-            return (HORIZON + 1 if travel is None else travel) + service
+            return trip_seconds(manager.IndexToNode(i), manager.IndexToNode(j), loading)
         time_callbacks.append(routing.RegisterTransitCallback(time_arc))
 
     routing.AddDimensionWithVehicleTransits(time_callbacks, HORIZON, HORIZON, False, "Time")
@@ -105,13 +107,18 @@ def solve(problem):
         routing.AddVariableMinimizedByFinalizer(time.CumulVar(idx))
 
     for i, vehicle in enumerate(vehicles):
-        def distance_arc(source, target, rate=vehicle["cost_per_km_minor"]):
-            meters = distances[manager.IndexToNode(source)][manager.IndexToNode(target)]
-            return (meters if meters is not None else 10_000_000) * rate * 3
+        distance_rate = vehicle["cost_per_km_minor"] * 3
+        time_rate = vehicle["cost_per_min_minor"] * 50
 
-        routing.SetArcCostEvaluatorOfVehicle(routing.RegisterTransitCallback(distance_arc), i)
+        def cost_arc(source, target, per_meter=distance_rate, per_second=time_rate, loading=vehicle["loading_seconds"]):
+            src, dst = manager.IndexToNode(source), manager.IndexToNode(target)
+            meters = distances[src][dst]
+            return (meters if meters is not None else 10_000_000) * per_meter + trip_seconds(src, dst, loading) * per_second
+
+        routing.SetArcCostEvaluatorOfVehicle(routing.RegisterTransitCallback(cost_arc), i)
         routing.SetFixedCostOfVehicle(vehicle["fixed_cost_minor"] * COST_SCALE, i)
-        time.SetSpanCostCoefficientForVehicle(vehicle["cost_per_min_minor"] * 50, i)
+        # Transit cost guides the first insertion too. Slack accounts once for all waiting and breaks.
+        time.SetSlackCostCoefficientForVehicle(time_rate, i)
         for index in (routing.Start(i), routing.End(i)):
             time.CumulVar(index).SetRange(vehicle["start"], vehicle["end"])
         routing.AddVariableMaximizedByFinalizer(time.CumulVar(routing.Start(i)))
@@ -127,6 +134,7 @@ def solve(problem):
     params = pywrapcp.DefaultRoutingSearchParameters()
     params.first_solution_strategy = routing_enums_pb2.FirstSolutionStrategy.PARALLEL_CHEAPEST_INSERTION
     params.local_search_metaheuristic = routing_enums_pb2.LocalSearchMetaheuristic.GUIDED_LOCAL_SEARCH
+    params.guided_local_search_penalize_with_vehicle_classes = True
     params.time_limit.seconds = problem["search_budget_seconds"]
     assignment = routing.SolveWithParameters(params)
     status = routing_enums_pb2.RoutingSearchStatus.DESCRIPTOR.enum_types_by_name["Value"].values_by_number[routing.status()].name
