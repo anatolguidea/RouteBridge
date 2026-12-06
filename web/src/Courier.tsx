@@ -1,5 +1,5 @@
-import {useCallback,useEffect,useRef,useState} from 'react'
-import {Camera,Check,Clock3,CloudOff,Download,LogOut,MapPin,Navigation,Package,Phone,Radio,RefreshCw,Truck} from 'lucide-react'
+import {lazy,Suspense,useCallback,useEffect,useRef,useState} from 'react'
+import {Camera,Check,Clock3,CloudOff,Download,LogOut,MapPin,Package,Phone,Radio,RefreshCw,Truck} from 'lucide-react'
 import {api,dateToday,displayTime,money,post,safeLinkPhone} from './api'
 import {Brand,DateControl,LanguageSelect} from './Brand'
 import {Dialog,Empty,Failure,Loading} from './components'
@@ -13,6 +13,9 @@ import {RouteCargo} from './RouteCargo'
 import {downloadItinerary} from './routeItinerary'
 import {downloadFile} from './download'
 import {navigationLinks} from './navigationLinks'
+import {NavigationIcon} from './NavigationIcon'
+import {ROUTE_COLORS} from './cartography'
+const MapView=lazy(()=>import('./MapView'))
 
 const removed=(stop:Stop)=>stop.active===false||(stop.active==null&&stop.exception==='RETURNED')
 const canVisit=(route:Route,stop:Stop,event?:LocalEvent)=>route.state!=='completed'&&!removed(stop)&&
@@ -213,9 +216,10 @@ export function Courier({profile,onLogout,onTenant,language,onLanguage}:{profile
         <div className="stop-contact">
           {navigation&&<div className="stop-navigation" role="group" aria-label={l('Navigare către oprire','Навигация к остановке')}>
             <a className={'button '+(focused?'primary':'secondary')} href={navigation.waze} target="_blank" rel="noopener noreferrer">
-              <Navigation size={16} aria-hidden="true"/>Waze
+              <NavigationIcon provider="waze"/>Waze
             </a>
-            <a className="button secondary" href={navigation.google} target="_blank" rel="noopener noreferrer">Google Maps</a>
+            <a className="button secondary" href={navigation.google} target="_blank" rel="noopener noreferrer">
+              <NavigationIcon provider="google"/>Google Maps</a>
           </div>}
           {!navigation&&<p className="hint">{l('Coordonate indisponibile','Координаты недоступны')}</p>}
           {stop.phone&&<a className="button secondary" href={safeLinkPhone(stop.phone)}><Phone size={17}/>{l('Sună','Позвонить')}</a>}
@@ -296,6 +300,13 @@ export function Courier({profile,onLogout,onTenant,language,onLanguage}:{profile
                 onClick={()=>void action(route,'ACCEPTED')}><Check size={18}/>{l('Acceptă ruta','Принять маршрут')}</button></div>}
               {accepted&&!loaded&&route.state==='published'&&<div className="panel-actions"><button className="button primary" disabled={busy}
                 onClick={()=>void action(route,'LOADED')}><Package size={18}/>{l('Confirmă încărcarea','Подтвердить погрузку')}</button></div>}
+              <section className="courier-route-map" aria-label={l('Ruta pe hartă','Маршрут на карте')}>
+                <Suspense fallback={<Loading/>}>
+                  <MapView compact demo={profile.demo} offline={!online}
+                    items={route.stops.map(stop=>({id:stop.id,lat:stop.lat,lon:stop.lon,label:stop.raw_text,number:stop.position}))}
+                    lines={route.geometry?.coordinates.length?[{geometry:route.geometry,color:ROUTE_COLORS[0]}]:[]}/>
+                </Suspense>
+              </section>
               <details className="driver-itinerary">
                 <summary>{l('Detalii rută','Сведения о маршруте')}</summary>
                 <dl><div><dt>{l('ID rută','ID маршрута')}</dt><dd>{route.id}</dd></div>

@@ -478,6 +478,8 @@ tbody tr:hover td { background:#f9fbff }
 .signature-pad { border-top:1px solid var(--line);padding-top:.45rem;min-width:0 }
 .signature-pad .hint { margin:.25rem 0 .5rem }
 .planning-map-modes { display:flex;flex-wrap:wrap;gap:.4rem;align-items:center }
+.courier-route-map { min-width:0;margin-block:.6rem }
+.courier-route-map .map-frame { min-height:15rem }
 .planning-map-modes { padding:.15rem 1.1rem .7rem }
 .planning-map-modes [aria-pressed="true"] { font-weight:650;background:var(--action-soft);color:var(--primary) }
 .manual-stops li { display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.55rem }

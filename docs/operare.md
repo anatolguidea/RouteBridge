@@ -196,7 +196,11 @@ La următorul import, selectează șablonul firmei și previzualizează fișieru
 
 ## Itinerarul de rezervă pentru curier
 
+Harta apare direct în **Ruta mea**, pentru fiecare rută atribuită. Când telefonul pierde conexiunea, harta afișează traseul și opririle din copia descărcată.
+
 În ecranul **Ruta mea**, **Waze** și **Google Maps** deschid coordonatele opririi active la alegerea curierului. Linkurile transmit doar latitudinea și longitudinea destinației. Furnizorul își stabilește traseul până la oprirea respectivă. Planul și ordinea opririlor rămân în RouteBridge. Disponibilitatea navigației depinde de aplicația furnizorului, conexiune și hărțile disponibile pe telefon. [Waze Deep Links](https://developers.google.com/waze/deeplinks) · [Google Maps URLs](https://developers.google.com/maps/documentation/urls/get-started)
+
+**Ruta pe hartă** afișează traseul publicat și opririle numerotate ale curierului conectat. În modul offline afișează traseul descărcat pe un fundal simplu.
 
 În **Ruta mea → Detalii rută**, alege **Descarcă itinerarul**. Fișierul HTML poate fi deschis sau imprimat după descărcare, inclusiv fără conexiune. Numele fișierului și antetul identifică ziua, ruta și versiunea. Antetul afișează și planul cu revizia folosită la publicare, fusul orar și momentul primirii datelor pe dispozitiv.
 
