@@ -1,0 +1,80 @@
+name: routebridge-release
+
+services:
+  migrate:
+    image: ${RB_API_IMAGE:?Set RB_API_IMAGE to a tested image digest}
+    command: [migrate]
+    environment:
+      RB_DB_URL: ${RB_DB_URL:?Set RB_DB_URL for this environment}
+      RB_MIGRATION_USER: ${RB_MIGRATION_USER:?Set RB_MIGRATION_USER}
+      RB_MIGRATION_PASSWORD: ${RB_MIGRATION_PASSWORD:?Set RB_MIGRATION_PASSWORD}
+    restart: "no"
+
+  optimizer:
+    image: ${RB_OPTIMIZER_IMAGE:?Set RB_OPTIMIZER_IMAGE to a tested image digest}
+    environment:
+      RB_OPTIMIZER_HOST: 0.0.0.0
+      RB_OPTIMIZER_TOKEN: ${RB_OPTIMIZER_TOKEN:?Set RB_OPTIMIZER_TOKEN}
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  api:
+    image: ${RB_API_IMAGE:?Set RB_API_IMAGE to a tested image digest}
+    environment:
+      SPRING_FLYWAY_ENABLED: "false"
+      RB_BIND: 0.0.0.0
+      RB_DB_URL: ${RB_DB_URL:?Set RB_DB_URL for this environment}
+      RB_DB_USER: ${RB_DB_USER:?Set the PostgreSQL runtime role}
+      RB_DB_PASSWORD: ${RB_DB_PASSWORD:?Set the PostgreSQL runtime password}
+      RB_OPTIMIZER_URL: http://optimizer:8090
+      RB_OPTIMIZER_TOKEN: ${RB_OPTIMIZER_TOKEN:?Set RB_OPTIMIZER_TOKEN}
+      RB_DEMO: "false"
+      RB_COOKIE_SECURE: "true"
+      RB_REQUIRE_ADMIN_MFA: "true"
+      RB_CREDENTIAL_KEY: ${RB_CREDENTIAL_KEY:?Set RB_CREDENTIAL_KEY}
+      RB_MFA_KEY: ${RB_MFA_KEY:?Set RB_MFA_KEY}
+      RB_MONITORING_TOKEN: ${RB_MONITORING_TOKEN:?Set RB_MONITORING_TOKEN}
+      RB_CRM_HOSTS: ${RB_CRM_HOSTS:-}
+      RB_CRM_POLL_MINUTES: ${RB_CRM_POLL_MINUTES:-5}
+      RB_CRM_STALE_MINUTES: ${RB_CRM_STALE_MINUTES:-20}
+      RB_OSRM_URL: ${RB_OSRM_URL:?Set the private OSRM URL}
+      RB_ROUTING_VERSION: ${RB_ROUTING_VERSION:?Set the routing data version}
+      RB_GEOCODER_URL: ${RB_GEOCODER_URL:?Set the private or contracted geocoder URL}
+      RB_IMPORT_ROWS_PER_HOUR: ${RB_IMPORT_ROWS_PER_HOUR:-30000}
+      RB_FILE_PREVIEWS_PER_HOUR: ${RB_FILE_PREVIEWS_PER_HOUR:-60}
+      RB_GEOCODER_REQUESTS_PER_MINUTE: ${RB_GEOCODER_REQUESTS_PER_MINUTE:-60}
+      RB_PLANNING_REQUESTS_PER_10_MINUTES: ${RB_PLANNING_REQUESTS_PER_10_MINUTES:-30}
+      RB_SERVICE_AREA_GEOJSON: ${RB_SERVICE_AREA_GEOJSON:-}
+      RB_EXCLUDED_GEOJSON: ${RB_EXCLUDED_GEOJSON:-}
+      RB_PROOF_DIR: /app/proofs
+      RB_PROOF_RETENTION_CRON: "${RB_PROOF_RETENTION_CRON:-0 23 * * * *}"
+      RB_BOOTSTRAP_EMAIL: ${RB_BOOTSTRAP_EMAIL:-}
+      RB_BOOTSTRAP_PASSWORD: ${RB_BOOTSTRAP_PASSWORD:-}
+      RB_BOOTSTRAP_COMPANY: ${RB_BOOTSTRAP_COMPANY:-}
+    volumes:
+      - proofs:/app/proofs
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      optimizer:
+        condition: service_healthy
+    restart: unless-stopped
+
+  web:
+    image: ${RB_WEB_IMAGE:?Set RB_WEB_IMAGE to a tested image digest}
+    ports:
+      - "127.0.0.1:${RB_PORT:?Set a unique loopback port for this environment}:8080"
+    depends_on: [api]
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:8080/actuator/health"]
+      interval: 5s
+      timeout: 4s
+      retries: 18
+    restart: unless-stopped
+
+volumes:
+  proofs: {}

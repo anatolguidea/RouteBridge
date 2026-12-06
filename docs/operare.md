@@ -4,6 +4,22 @@
 
 Aplicația web și PWA rulează în același domeniu cu API-ul. Serverul verifică rolul și apartenența la firmă, iar DB folosește chei străine compuse cu `tenant_id`. Workerul de optimizare primește intervale, cantități, costuri și matrice. Secretele de CRM rămân în aplicația server.
 
+## Staging și producție
+
+`RouteBridge release images` construiește imaginile API, solver și web pentru Linux amd64 dintr-un commit `main` cu CI verde. Introdu URL-ul HTTPS al stilului MapLibre și preia referințele `RB_API_IMAGE`, `RB_OPTIMIZER_IMAGE`, `RB_WEB_IMAGE` cu digest din artefactul rulării. Testează aceste imagini în staging și folosește aceleași referințe la promovare. [Workflow de release](../.github/workflows/release.yml)
+
+Pregătește câte un fișier de configurare protejat pentru staging și producție cu variabilele din `compose.release.yml`. Folosește o bază PostgreSQL/PostGIS și un rol de runtime distincte per mediu. Configurează SSL și verificarea certificatului PostgreSQL în URL-ul JDBC conform furnizorului. Administratorul bazei instalează PostGIS și acordă rolului de runtime acces la schemă și la tabelele create de rolul de migrare. Containerul de migrare se încheie înainte de pornirea API-ului. Rolul de runtime rămâne activ în API. [Configurarea de release](../compose.release.yml) · [Modelul de granturi](../infra/init-db.sh)
+
+Folosește domenii HTTPS și porturi loopback distincte. Proxy-ul TLS direcționează traficul web și `/callbacks/` către `127.0.0.1:RB_PORT`. Exclude calea de callback și parametrii sensibili din jurnalele proxy-ului. Configurează URL-urile private pentru OSRM și geocoder, versiunea grafului, domeniile CRM autorizate, secretele MFA și CRM și colectorul Prometheus pe rețeaua internă. Demonstrația este dezactivată, cookie-ul este Secure și MFA administrativ este obligatoriu în această configurație.
+
+```sh
+docker compose --env-file /cale/privata/routebridge-staging.env -f compose.release.yml -p routebridge-staging config --quiet
+docker compose --env-file /cale/privata/routebridge-staging.env -f compose.release.yml -p routebridge-staging pull
+docker compose --env-file /cale/privata/routebridge-staging.env -f compose.release.yml -p routebridge-staging up -d --wait
+```
+
+Verifică `/actuator/health` prin domeniul public, apoi autentificarea, MFA, importul și o rută de test. Confirmă alerta de probă. Dacă ai folosit variabilele `RB_BOOTSTRAP_*` la prima instalare, șterge-le din configurația protejată după înrolarea proprietarului și recreează containerul API. Execuția depinde de păstrarea volumului privat `proofs`. Include volumul și cheile în exercițiul de restaurare. Păstrează digesturile versiunii precedente și testează compatibilitatea cu migrația înainte de a reveni la ele. [Procedura de recuperare](#copii-și-restaurare)
+
 Planurile folosesc o zi și un depozit, cu întoarcere la depozit. Un curier și un vehicul pot avea câte o tură activă pe zi. Greutățile sunt în grame, volumele în centimetri cubi, distanțele în metri și duratele în secunde. Costul estimat este exprimat ca sumă în unități minore înmulțite cu 3.000. Plata încasată ține de registrul operațional, cu sume întregi în unități minore.
 
 Coada persistă tipul, tentativa, disponibilitatea, lease-ul și generația revendicării. CRM și optimizarea au lucrători separați de tratarea cererilor. Pentru diagnostic, urmărește stările din Sincronizare și Planificare, identificatorii joburilor și `/actuator/health`. Configurația locală dezactivează jurnalizarea URL-urilor care pot conține secrete de callback.
