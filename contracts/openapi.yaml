@@ -372,6 +372,8 @@ paths:
         - {name: status, in: query, schema: {enum: [ready, blocked, cancelled, excluded]}}
         - {name: execution_state, in: query, schema: {enum: [pending, in_progress, delivered, failed, rescheduled]}}
         - {name: source_id, in: query, schema: {type: string, format: uuid}}
+        - {name: size, in: query, schema: {enum: [small, large, unknown]}, description: Mici până la prag inclusiv sau mari peste prag.}
+        - {name: size_threshold_grams, in: query, schema: {type: integer, minimum: 1, maximum: 10000000, default: 30000}}
       responses:
         '200': {description: Elemente și next_cursor. O livrare legată are source_primary_id și starea operațională excluded.}
   /v1/deliveries/source-matches:

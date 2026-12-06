@@ -238,6 +238,8 @@ const labels:Record<string,[string,string]>={
  ADDRESS_CONFIRMED:['Pin confirmat','Точка подтверждена'],
  DELIVERY_RESCHEDULED:['Livrare reprogramată','Доставка перенесена'],
  DELIVERY_ROUTE_PUBLISHED:['Adăugată la o rută publicată','Добавлена в опубликованный маршрут'],
+ DELIVERY_LOADED:['În mașină la curier','Загружено в машину курьера'],
+ DELIVERY_SERVICE_STARTED:['În proces de livrare','Доставляется'],
  INVALID_DRAFT_ROUTES:['Adaugă cel puțin o rută cu opriri.','Добавьте хотя бы один маршрут с остановками.'],
  INVALID_DRAFT_ROUTE:['Verifică turele și opririle alese.','Проверьте выбранные смены и остановки.'],
  INVALID_DRAFT_STOP:['Opririle trebuie să fie disponibile și repartizate o singură dată.','Каждая доступная остановка назначается только один раз.'],

@@ -174,9 +174,9 @@ Pentru o rută istorică închisă cu o livrare încă alocată, dispecerul poat
 
 ## Filtre, istoric și corectarea pinurilor
 
-În **Livrări**, filtrele de eligibilitate, execuție și sursă sunt salvate în browser pentru perechea cont–firmă. **Resetează filtrele** revine la selecția completă. Textul căutării rămâne temporar și se aplică livrărilor de pe pagina curentă.
+În **Livrări**, filtrele sunt salvate în browser pentru perechea cont–firmă. **Mărime după greutate** arată livrările mici până la prag inclusiv, livrările mari peste prag și livrările fără greutate în opțiunea proprie. Pragul inițial este 30 kg și poate fi modificat. Filtrul se aplică înainte de paginare. **Resetează filtrele** revine la selecția completă. Textul căutării rămâne temporar și se aplică livrărilor de pe pagina curentă.
 
-**Istoric** arată evenimentele înregistrate pentru livrare, în ordinea recepției. Pentru tentative, dialogul păstrează și ora raportată de curier. Importurile și modificările din sursă sunt înregistrate în cronologie începând cu V23. Pentru livrările istorice, cronologia folosește evenimentele operaționale deja disponibile și revizia curentă a sursei.
+**Istoric** arată evenimentele înregistrate pentru livrare, în ordinea recepției. **În mașină la curier** apare din confirmarea încărcării rutei, iar **În proces de livrare** apare când curierul alege **Începe serviciul**. Dialogul păstrează și ora raportată de curier atunci când evenimentul o înregistrează. Importurile și modificările din sursă sunt înregistrate în cronologie începând cu V23. Pentru livrările istorice, cronologia folosește evenimentele operaționale deja disponibile și revizia curentă a sursei.
 
 Pentru mai multe adrese, alege **Corectează pinuri în lot** și deschide **Pregătește pinul** pentru fiecare livrare. Alege sau corectează pinul pe hartă, apoi adaugă-l în lot. **Verifică lotul** arată adresele și coordonatele înainte de salvare. Confirmarea aplică până la 20 de pinuri într-o singură tranzacție. Dacă o livrare s-a schimbat, verifică din nou rândul evidențiat sau elimină-l din lot înainte de o nouă confirmare.
 

@@ -484,6 +484,7 @@ tbody tr:hover td { background:#f9fbff }
 .manual-stops li>span { min-width:0;overflow-wrap:anywhere }
 .manual-stops small { display:block;color:var(--muted) }
 .manual-stops select { max-width:100%;min-width:0 }
+.delivery-filters .weight-threshold input { width:6rem }
 .signature-area { border:1px solid var(--line-strong);border-radius:var(--radius-control);overflow:hidden;background:var(--surface) }
 .signature-area canvas { display:block;width:100%;height:auto;touch-action:none;cursor:crosshair }
 

@@ -220,7 +220,7 @@ export function Courier({profile,onLogout,onTenant,language,onLanguage}:{profile
           {!navigation&&<p className="hint">{l('Coordonate indisponibile','Координаты недоступны')}</p>}
           {stop.phone&&<a className="button secondary" href={safeLinkPhone(stop.phone)}><Phone size={17}/>{l('Sună','Позвонить')}</a>}
         </div>
-        {loaded&&!started&&stop.window_rule_snapshot==='service_start'&&<button className="button secondary start-service"
+        {loaded&&!started&&<button className="button secondary start-service"
           onClick={()=>void action(route,'SERVICE_STARTED',stop)} disabled={busy}>
           <Clock3 size={17}/>{l('Începe serviciul','Начать обслуживание')}
         </button>}
