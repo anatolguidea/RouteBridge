@@ -38,7 +38,8 @@ class CrmProfileTest {
                 assertEquals("ASC",request.path("order").path("id").asText());
                 assertEquals(2,request.path("entityTypeId").asInt());
                 var response=mapper.createObjectNode();
-                if(start<100)response.put("next",start+50);
+                if(start==0)response.put("next","50");
+                if(start==50)response.put("next",100);
                 var items=response.putObject("result").putArray("items");
                 IntStream.range(start+1,start+51).forEach(id->items.addObject().put("id",id)
                     .put("stageId",id==1?"CANCEL":id==2?"DRAFT":"READY").put("categoryId",0)
@@ -61,6 +62,16 @@ class CrmProfileTest {
         assertEquals(350,results.get("3").path("weight_grams").asInt());
     }
 
+    @Test void rejectsInvalidBitrixCursorInsteadOfReportingTheScanComplete() throws Exception {
+        var c=new CrmProfile.Connection(UUID.randomUUID(),UUID.randomUUID(),"BITRIX24","pilot.bitrix24.example",
+            "test-encrypted",mapper.createObjectNode(),1);
+        when(transport.open(c.id(),c.encrypted())).thenReturn(mapper.readTree("{\"webhook\":\"1/fixture008\"}"));
+        when(transport.call(eq(c.provider()),eq(c.host()),eq("POST"),endsWith("/crm.item.list.json"),any(),isNull()))
+            .thenReturn(mapper.readTree("{\"result\":{\"items\":[]},\"next\":\"repeat\"}"));
+        var error=assertThrows(Problem.class,()->profile.page(c,50));
+        assertEquals("INVALID_BITRIX_CURSOR",error.getMessage());
+    }
+
     @Test void amoUsesFieldIdsAndRejectsUnprioritizedMultipleValues() throws Exception {
         var mapping=profile.verifyMapping(mapper.readTree("""
             {"pipeline":"7","ready_statuses":["11"],"cancel_statuses":["143"],"fields":{"address":"5","date":"12"}}
@@ -77,6 +88,27 @@ class CrmProfileTest {
         ((com.fasterxml.jackson.databind.node.ArrayNode)sample.path("custom_fields_values").path(0).path("values"))
             .addObject().put("value","another address");
         assertEquals("CRM_MULTIPLE_VALUES",profile.sample(c,sample,false,CHISINAU).path("_error").asText());
+    }
+
+    @Test void exchangesAnAmoCodeForAPairWithoutRetainingTheCode() throws Exception {
+        var input=mapper.readTree("""
+            {"authorization_code":"fixture-code","client_id":"fixture-client","client_secret":"fixture-secret",
+             "redirect_uri":"https://bridge.example/callback"}
+            """);
+        String host="example.amocrm.ru";
+        when(transport.call(eq("AMOCRM"),eq(host),eq("POST"),eq("/oauth2/access_token"),any(),isNull(),eq("fixture-client")))
+            .thenAnswer(invocation->{
+                JsonNode request=invocation.getArgument(4);
+                assertEquals("authorization_code",request.path("grant_type").asText());
+                assertEquals("fixture-code",request.path("code").asText());
+                assertEquals(input.path("redirect_uri"),request.path("redirect_uri"));
+                return mapper.readTree("{\"access_token\":\"fixture-access\",\"refresh_token\":\"fixture-refresh\"}");
+            });
+        var saved=profile.exchangeAmoCode(host,input);
+        assertEquals("fixture-access",saved.path("access_token").asText());
+        assertEquals("fixture-refresh",saved.path("refresh_token").asText());
+        assertFalse(saved.has("code"));
+        assertFalse(saved.has("authorization_code"));
     }
 
     @Test void listsBitrixStagesByCategoryUsingStatusCodesAcrossPages() throws Exception {
