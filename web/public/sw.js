@@ -1,5 +1,5 @@
 const cacheKey = 'routebridge-shell-__BUILD__'
-const offlineAssets = '__OFFLINE_ASSETS__'
+const coreFonts = '__CORE_FONTS__'
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const cache = await caches.open(cacheKey)
@@ -8,7 +8,7 @@ self.addEventListener('install', event => {
     const html = await shell.clone().text()
     const assets = [...html.matchAll(/(?:href|src)="(\/assets\/[^"]+)"/g)].map(match => match[1])
     await cache.put('/',shell)
-    await cache.addAll(['/icon.svg','/manifest.webmanifest',...new Set([...assets,...(Array.isArray(offlineAssets)?offlineAssets:[])])])
+    await cache.addAll(['/icon.svg','/manifest.webmanifest',...assets,...(Array.isArray(coreFonts)?coreFonts:[])])
     await self.skipWaiting()
   })())
 })

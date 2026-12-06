@@ -1,21 +1,18 @@
-import {lazy,Suspense,useCallback,useEffect,useRef,useState} from 'react'
-import {Camera,Check,Clock3,CloudOff,Download,LogOut,MapPin,Package,Phone,Radio,RefreshCw,Truck} from 'lucide-react'
+import {useCallback,useEffect,useRef,useState} from 'react'
+import {Camera,Check,Clock3,CloudOff,Download,LogOut,MapPin,Navigation,Package,Phone,Radio,RefreshCw,Truck} from 'lucide-react'
 import {api,dateToday,displayTime,money,post,safeLinkPhone} from './api'
 import {Brand,DateControl,LanguageSelect} from './Brand'
 import {Dialog,Empty,Failure,Loading} from './components'
-import {label,savedOnPhone,useLanguage,type Language} from './i18n'
+import {label,useLanguage,type Language} from './i18n'
 import {cachedRoutes,changeLocalProof,enqueue,eventsOf,flush,proofsOf,rememberAppliedEvents,routeCopyExpired,routeCopyExpiresAt,saveRoutes,
   type EventType,type LocalEvent,type LocalProof,type RouteCopy} from './offline'
 import type {CollectedPayment,PaymentMethod,Profile,Route,Stop} from './types'
-import {ProofButton,proofLabel} from './ProofButton'
+import {ProofButton} from './ProofButton'
 import {PaymentMethodField} from './PaymentMethodField'
 import {RouteCargo} from './RouteCargo'
 import {downloadItinerary} from './routeItinerary'
 import {downloadFile} from './download'
 import {navigationLinks} from './navigationLinks'
-import {NavigationIcon} from './NavigationIcon'
-import {ROUTE_COLORS} from './cartography'
-const MapView=lazy(()=>import('./MapView'))
 
 const removed=(stop:Stop)=>stop.active===false||(stop.active==null&&stop.exception==='RETURNED')
 const canVisit=(route:Route,stop:Stop,event?:LocalEvent)=>route.state!=='completed'&&!removed(stop)&&
@@ -163,7 +160,7 @@ export function Courier({profile,onLogout,onTenant,language,onLanguage}:{profile
         const code=(stop.reconciled_event_id?undefined:event?.code)||stop.route_issue
         const status=removed(stop)&&!stop.attempt_outcome?label('STOP_INACTIVE',l):
           code?l('Necesită verificare','Требует проверки')+' · '+label(code,l):
-          event?.status==='LOCAL'?label(event.payload.type.toLowerCase(),l)+' · '+l(...savedOnPhone):
+          event?.status==='LOCAL'?label(event.payload.type.toLowerCase(),l)+' · '+l('Salvat pe telefon','Сохранено на устройстве'):
           label(stop.attempt_outcome||(event?.status==='ACCEPTED'?event.payload.type.toLowerCase():
             stop.eligibility_state==='ready'?'pending':stop.eligibility_state),l)
         return {status,visit:canVisit(route,stop,event)}
@@ -198,11 +195,11 @@ export function Courier({profile,onLogout,onTenant,language,onLanguage}:{profile
       {started&&<p className="stop-window" role="status"><Clock3 size={16} aria-hidden="true"/>
         {l('Serviciu început la','Обслуживание началось в')}{' '}
         <time dateTime={started}>{displayTime(started,locale,timerZone)}</time>
-        {!stop.service_started_at&&localStart?.status==='LOCAL'&&' · '+l(...savedOnPhone)}
+        {!stop.service_started_at&&localStart?.status==='LOCAL'&&' · '+l('Salvat pe telefon','Сохранено на устройстве')}
       </p>}
       {!removed(stop)&&stop.cod_minor!==null&&stop.cod_minor>0&&<p className="cash-due">{l('Ramburs','Наложенный платёж')} <strong>{money(stop.cod_minor,locale,stop.currency||'MDL')}</strong></p>}
       {(localEvent||stop.attempt_outcome||code||removed(stop))&&<p className={'stop-state '+(code?'needs-review':'')}>
-        {stop.cargo_status==='RETURNED'?label('CARGO_RETURNED',l):removed(stop)&&!stop.attempt_outcome?label('STOP_INACTIVE',l):localEvent?.status==='LOCAL'?l(...savedOnPhone):
+        {stop.cargo_status==='RETURNED'?label('CARGO_RETURNED',l):removed(stop)&&!stop.attempt_outcome?label('STOP_INACTIVE',l):localEvent?.status==='LOCAL'?l('Salvat pe telefon','Сохранено на устройстве'):
           applied?label(stop.attempt_outcome||'APPLIED',l):localEvent?.status==='ACCEPTED'?l('Sincronizat','Синхронизировано'):
           code?l('Necesită reconciliere','Требуется сверка'):label(stop.attempt_outcome||'pending',l)}
         {code&&' · '+label(code,l)}
@@ -216,15 +213,14 @@ export function Courier({profile,onLogout,onTenant,language,onLanguage}:{profile
         <div className="stop-contact">
           {navigation&&<div className="stop-navigation" role="group" aria-label={l('Navigare către oprire','Навигация к остановке')}>
             <a className={'button '+(focused?'primary':'secondary')} href={navigation.waze} target="_blank" rel="noopener noreferrer">
-              <NavigationIcon provider="waze"/>Waze
+              <Navigation size={16} aria-hidden="true"/>Waze
             </a>
-            <a className="button secondary" href={navigation.google} target="_blank" rel="noopener noreferrer">
-              <NavigationIcon provider="google"/>Google Maps</a>
+            <a className="button secondary" href={navigation.google} target="_blank" rel="noopener noreferrer">Google Maps</a>
           </div>}
           {!navigation&&<p className="hint">{l('Coordonate indisponibile','Координаты недоступны')}</p>}
           {stop.phone&&<a className="button secondary" href={safeLinkPhone(stop.phone)}><Phone size={17}/>{l('Sună','Позвонить')}</a>}
         </div>
-        {loaded&&!started&&<button className="button secondary start-service"
+        {loaded&&!started&&stop.window_rule_snapshot==='service_start'&&<button className="button secondary start-service"
           onClick={()=>void action(route,'SERVICE_STARTED',stop)} disabled={busy}>
           <Clock3 size={17}/>{l('Începe serviciul','Начать обслуживание')}
         </button>}
@@ -273,8 +269,6 @@ export function Courier({profile,onLogout,onTenant,language,onLanguage}:{profile
         routes.map(route=>{
           const accepted=!!route.accepted_at||local(route,'ACCEPTED')
           const loaded=!!route.loaded_at||local(route,'LOADED')
-          const loadEvent=route.loaded_at?undefined:events.find(event=>event.payload.route_id===route.id&&
-            event.payload.route_version===route.version&&event.payload.type==='LOADED'&&['LOCAL','ACCEPTED'].includes(event.status))
           const completed=route.stops.filter(stop=>{
             const event=stopEvent(route,stop)
             return removed(stop)||!!stop.attempt_outcome||event?.status==='ACCEPTED'||event?.status==='LOCAL'
@@ -302,15 +296,6 @@ export function Courier({profile,onLogout,onTenant,language,onLanguage}:{profile
                 onClick={()=>void action(route,'ACCEPTED')}><Check size={18}/>{l('Acceptă ruta','Принять маршрут')}</button></div>}
               {accepted&&!loaded&&route.state==='published'&&<div className="panel-actions"><button className="button primary" disabled={busy}
                 onClick={()=>void action(route,'LOADED')}><Package size={18}/>{l('Confirmă încărcarea','Подтвердить погрузку')}</button></div>}
-              <section className="courier-route-map" aria-label={l('Ruta pe hartă','Маршрут на карте')}>
-                <Suspense fallback={<Loading/>}>
-                  <MapView compact demo={profile.demo} offline={!online}
-                    items={route.stops.map(stop=>({id:stop.id,lat:stop.lat,lon:stop.lon,label:stop.raw_text,number:stop.position}))}
-                    lines={route.geometry?.coordinates.length?[{geometry:route.geometry,color:ROUTE_COLORS[0]}]:[]}/>
-                </Suspense>
-              </section>
-              {loaded&&<ProofButton loadingRoute={route.id} online={online}
-                capture={{profile,event:loadEvent,files:proofs,onSaved:()=>void reload()}}/>}
               <details className="driver-itinerary">
                 <summary>{l('Detalii rută','Сведения о маршруте')}</summary>
                 <dl><div><dt>{l('ID rută','ID маршрута')}</dt><dd>{route.id}</dd></div>
@@ -329,7 +314,7 @@ export function Courier({profile,onLogout,onTenant,language,onLanguage}:{profile
                 const event=stopEvent(route,stop)
                 const state=stop.cargo_status==='RETURNED'?label('CARGO_RETURNED',l):
                   stop.reconciled_event_id?label(stop.attempt_outcome||'APPLIED',l):
-                  removed(stop)&&!stop.attempt_outcome?label('STOP_INACTIVE',l):event?.status==='LOCAL'?l(...savedOnPhone):
+                  removed(stop)&&!stop.attempt_outcome?label('STOP_INACTIVE',l):event?.status==='LOCAL'?l('Salvat pe telefon','Сохранено на устройстве'):
                   event?.status==='ACCEPTED'?l('Sincronizat','Синхронизировано'):
                   stop.route_issue||event?.code?l('Necesită verificare','Требует проверки'):
                   stop.attempt_outcome?label(stop.attempt_outcome,l):displayTime(stop.eta,locale,route.timezone||profile.timezone)
@@ -346,7 +331,7 @@ export function Courier({profile,onLogout,onTenant,language,onLanguage}:{profile
       <Failure error={proofError}/>
       {proofs.length?<ul className="plain-list proof-items">
         {proofs.map(item=><li key={item.id} className="proof-retention-item">
-          <div className="proof-file-line"><strong>{proofLabel(item.kind,l)}</strong>
+          <div className="proof-file-line"><strong>{item.kind==='SIGNATURE'?l('Semnătură','Подпись'):l('Fotografie','Фото')}</strong>
             <time dateTime={new Date(item.savedAt).toISOString()}>
               {new Intl.DateTimeFormat(locale,{dateStyle:'short',timeStyle:'short',timeZone:profile.timezone}).format(item.savedAt)}</time></div>
           <span>{item.code?label(item.code,l):l('Așteaptă sincronizarea','Ожидает синхронизации')}</span>

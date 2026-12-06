@@ -17,28 +17,24 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# SHA-256 values published with the upstream release assets.
+# SHA-256 values published with the upstream x86-64 release assets.
 TOOLS = {
     "gitleaks": (
         "gitleaks/gitleaks", "8.30.1",
         {
-            ("Linux", "amd64"): ("gitleaks_8.30.1_linux_x64.tar.gz",
+            "Linux": ("gitleaks_8.30.1_linux_x64.tar.gz",
                       "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"),
-            ("Windows", "amd64"): ("gitleaks_8.30.1_windows_x64.zip",
+            "Windows": ("gitleaks_8.30.1_windows_x64.zip",
                         "d29144deff3a68aa93ced33dddf84b7fdc26070add4aa0f4513094c8332afc4e"),
-            ("Darwin", "arm64"): ("gitleaks_8.30.1_darwin_arm64.tar.gz",
-                        "b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5"),
         },
     ),
     "osv-scanner": (
         "google/osv-scanner", "2.7.1",
         {
-            ("Linux", "amd64"): ("osv-scanner_linux_amd64",
+            "Linux": ("osv-scanner_linux_amd64",
                       "fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8"),
-            ("Windows", "amd64"): ("osv-scanner_windows_amd64.exe",
+            "Windows": ("osv-scanner_windows_amd64.exe",
                         "7121dcf420aefbbf89a7f0050c4d3094e079ff93afd334dfc96f16b02ec85800"),
-            ("Darwin", "arm64"): ("osv-scanner_darwin_arm64",
-                        "b22c02877a811c8f78956e8643efa554932b7378f590d13f8e97d4e9448a29f3"),
         },
     ),
 }
@@ -46,11 +42,10 @@ TOOLS = {
 
 def download_tool(name, scratch):
     system = platform.system()
-    machine = platform.machine().lower().replace("x86_64", "amd64")
     repository, version, releases = TOOLS[name]
-    if (system, machine) not in releases:
-        raise ValueError("Pinned security scanners require x86-64 Linux or Windows, or macOS on Apple Silicon.")
-    filename, checksum = releases[system, machine]
+    if system not in releases or platform.machine().lower() not in {"amd64", "x86_64"}:
+        raise ValueError("Pinned security scanners require x86-64 Linux or Windows.")
+    filename, checksum = releases[system]
     url = f"https://github.com/{repository}/releases/download/v{version}/{filename}"
     asset = scratch / filename
     print(f"Downloading pinned {name} {version} and verifying its digest.", flush=True)
@@ -153,36 +148,16 @@ def check_dependencies(scratch, maven):
     return result.returncode
 
 
-def check_images(scratch, images):
-    if not images:
-        raise ValueError("Provide at least one local image with --image.")
-    tool = download_tool("osv-scanner", scratch)
-    archive = scratch / "runtime-image.tar"
-    issues = False
-    for image in images:
-        print(f"Scanning runtime image {image}.", flush=True)
-        subprocess.run(["docker", "image", "save", "--output", archive, image], cwd=ROOT, check=True)
-        result = subprocess.run([tool, "scan", "image", "--archive", archive], cwd=scratch)
-        archive.unlink()
-        if result.returncode not in (0, 1):
-            return 2
-        issues |= result.returncode == 1
-    return int(issues)
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("check", choices=("secrets", "dependencies", "images"))
+    parser.add_argument("check", choices=("secrets", "dependencies"))
     parser.add_argument("--maven", default=shutil.which("mvn") or "mvn")
-    parser.add_argument("--image", action="append", default=[], help="Local Docker image to scan. Can be repeated.")
     options = parser.parse_args()
     try:
         with tempfile.TemporaryDirectory(prefix="routebridge-security-") as temporary:
             scratch = Path(temporary)
             if options.check == "secrets":
                 return check_secrets(scratch)
-            if options.check == "images":
-                return check_images(scratch, options.image)
             return check_dependencies(scratch, options.maven)
     except (OSError, ValueError, KeyError, tarfile.TarError, zipfile.BadZipFile, subprocess.CalledProcessError) as error:
         print(f"Security check could not complete: {error}", file=sys.stderr)

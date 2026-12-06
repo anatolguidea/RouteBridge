@@ -153,14 +153,13 @@ final class CompanyData {
             join planning_jobs p on (p.tenant_id,p.id)=(t.tenant_id,t.published_plan_id)
             where t.plan_date between s.start_day and s.end_day limit 20001
         ), proofs as (
-            select p.id,p.attempt_id,p.reconciliation_event_id,p.loading_route_id,p.kind,p.media_type,p.size_bytes,
-                   p.signer_first_name,p.signer_last_name,
+            select p.id,p.attempt_id,p.reconciliation_event_id,p.kind,p.media_type,p.size_bytes,
                    e.route_id reconciliation_route_id,e.received_at reconciliation_received_at,
                    e.reason reconciliation_reason,e.payload->>'delivery_id' reconciliation_delivery_id
             from scope s join proof_intents p on p.tenant_id=s.tenant_id
             left join attempts a on a.id=p.attempt_id
             left join execution_events e on (e.tenant_id,e.event_id)=(p.tenant_id,p.reconciliation_event_id)
-            left join routes r on r.tenant_id=p.tenant_id and r.id=coalesce(e.route_id,p.loading_route_id)
+            left join routes r on (r.tenant_id,r.id)=(e.tenant_id,e.route_id)
             where (a.id is not null or r.id is not null) and p.sha256 is not null and p.erase_requested_at is null limit 20001
         ), totals as (
             select (select count(*) from routes)+(select count(*) from stops)+(select count(*) from details)+

@@ -1,8 +1,8 @@
 import {useId,useRef,useState,type ChangeEvent,type PointerEvent} from 'react'
-import {Camera,PenLine,ScanLine,Shield} from 'lucide-react'
+import {Camera,PenLine,Shield} from 'lucide-react'
 import {api,post,useQuery} from './api'
 import {Dialog,Empty,Failure,Loading} from './components'
-import {label,savedOnPhone,useLanguage,type L} from './i18n'
+import {label,useLanguage} from './i18n'
 import {saveProof,type LocalEvent,type LocalProof,type ProofKind} from './offline'
 import type {Profile} from './types'
 import {ScopedDownload} from './ScopedDownload'
@@ -10,14 +10,6 @@ import {ScopedDownload} from './ScopedDownload'
 type ProofFile={id:string;image:Blob}
 type Point={x:number;y:number}
 type Capture={profile:Profile;event?:LocalEvent;files:LocalProof[];onSaved:()=>void}
-type ProofRow={id:string;kind:ProofKind;size_bytes:number;held:boolean;signer_first_name?:string;signer_last_name?:string}
-
-export function proofLabel(kind:ProofKind,l:L) {
-  if(kind==='DOCUMENT')return l('Act scanat','Скан документа')
-  if(kind==='RECEIPT')return l('Confirmare semnată','Подписанное подтверждение')
-  if(kind==='SIGNATURE')return l('Semnătură','Подпись')
-  return l('Fotografie','Фото')
-}
 
 function canvasPoint(event:PointerEvent<HTMLCanvasElement>):Point {
   const canvas=event.currentTarget
@@ -26,8 +18,8 @@ function canvasPoint(event:PointerEvent<HTMLCanvasElement>):Point {
     y:(event.clientY-bounds.top)*canvas.height/bounds.height}
 }
 
-export function ProofButton({attempt,reconciliation,loadingRoute,capture,allowSignature=false,online=true,manage=false}: {
-  attempt?:string;reconciliation?:string;loadingRoute?:string;capture?:Capture;allowSignature?:boolean;online?:boolean;manage?:boolean
+export function ProofButton({attempt,reconciliation,capture,allowSignature=false,online=true,manage=false}: {
+  attempt?:string;reconciliation?:string;capture?:Capture;allowSignature?:boolean;online?:boolean;manage?:boolean
 }) {
   const {l}=useLanguage()
   const [open,setOpen]=useState(false)
@@ -36,24 +28,21 @@ export function ProofButton({attempt,reconciliation,loadingRoute,capture,allowSi
   const [error,setError]=useState<unknown>()
   const [showPad,setShowPad]=useState(false)
   const [hasInk,setHasInk]=useState(false)
-  const [firstName,setFirstName]=useState('')
-  const [lastName,setLastName]=useState('')
   const [removing,setRemoving]=useState<string>()
   const [eraseReason,setEraseReason]=useState('')
   const [erasureQueued,setErasureQueued]=useState(false)
   const signatureId=useId()
   const photoHintId=useId()
   const photoPicker=useRef<HTMLInputElement>(null)
-  const documentPicker=useRef<HTMLInputElement>(null)
   const canvas=useRef<HTMLCanvasElement>(null)
   const stroke=useRef<{id:number;point:Point;context:CanvasRenderingContext2D}|null>(null)
   const signatureFile=useRef<ProofFile|null>(null)
   const event=capture?.event
   const eventId=reconciliation||(event?.status==='RECONCILE'?event.id:undefined)
-  const target=loadingRoute?'loading_route_id='+loadingRoute:eventId?'reconciliation_event_id='+eventId:attempt?'attempt_id='+attempt:null
+  const target=eventId?'reconciliation_event_id='+eventId:attempt?'attempt_id='+attempt:null
   const serverReadable=online&&(!event||event.status==='ACCEPTED'||event.status==='RECONCILE')
-  const files=capture?.files.filter(item=>loadingRoute?item.loadingRoute===loadingRoute:item.attempt===attempt&&item.eventId===event?.id)||[]
-  const data=useQuery<{items:ProofRow[]}>(
+  const files=capture?.files.filter(item=>item.attempt===attempt&&item.eventId===event?.id)||[]
+  const data=useQuery<{items:{id:string;kind:ProofKind;size_bytes:number;held:boolean}[]}>(
     open&&target&&serverReadable?'/v1/proofs?'+target:null,revision+files.length)
 
   function clearSignature() {
@@ -101,33 +90,27 @@ export function ProofButton({attempt,reconciliation,loadingRoute,capture,allowSi
     return draft
   }
   async function send(kind:ProofKind,prepare:()=>ProofFile|Promise<ProofFile>) {
-    const target=loadingRoute?{loadingRoute}:attempt?{attempt}:null
-    if(!capture||!target||busy)return
+    if(!capture||!attempt||busy)return
     setBusy(true);setError(undefined)
     try {
-      const first=firstName.trim().normalize('NFC'),last=lastName.trim().normalize('NFC')
-      const validName=/^\p{L}[\p{L}\p{M} .'’\-]{0,79}$/u
-      if(kind==='RECEIPT'&&(!validName.test(first)||!validName.test(last)))throw Error('INVALID_RECEIPT_SIGNER')
       const {id,image}=await prepare()
-      await saveProof(capture.profile,{...target,id,eventId:event?.id,kind,image,
-        ...(kind==='RECEIPT'&&{signerFirstName:first,signerLastName:last})})
-      if(kind==='RECEIPT'){clearSignature();setShowPad(false);setFirstName('');setLastName('')}
+      await saveProof(capture.profile,{id,attempt,eventId:event?.id,kind,image})
+      if(kind==='SIGNATURE'){clearSignature();setShowPad(false)}
       setRevision(n=>n+1)
       capture.onSaved()
     }catch(failure){
       setError(failure)
     }finally{setBusy(false)}
   }
-  function pickPhoto(e:ChangeEvent<HTMLInputElement>,kind:'PHOTO'|'DOCUMENT') {
-    const picker=e.currentTarget
-    const image=picker.files?.[0]
-    if(image)void send(kind,()=>({id:crypto.randomUUID(),image})).finally(()=>{picker.value=''})
+  function pickPhoto(e:ChangeEvent<HTMLInputElement>) {
+    const image=e.target.files?.[0]
+    e.target.value=''
+    if(image)void send('PHOTO',()=>({id:crypto.randomUUID(),image}))
   }
   function close() {
     if(busy)return
     clearSignature()
     setShowPad(false)
-    setFirstName('');setLastName('')
     setRemoving(undefined);setEraseReason('');setErasureQueued(false)
     setOpen(false)
   }
@@ -147,29 +130,23 @@ export function ProofButton({attempt,reconciliation,loadingRoute,capture,allowSi
   return <>
     <button type="button" className="text-button" disabled={!online&&!capture} onClick={()=>{
       setOpen(true);setError(undefined)
-    }}>{loadingRoute?<ScanLine size={16}/>:<Camera size={16}/>}{loadingRoute?l('Acte la încărcare','Документы при погрузке'):l('Dovezi','Подтверждения')}</button>
-    {capture&&allowSignature&&<button type="button" className="text-button" onClick={()=>{
-      setOpen(true);setShowPad(true);setError(undefined)
-    }}><PenLine size={16}/>{l('Semnează primirea','Подписать получение')}</button>}
-    {open&&<Dialog title={loadingRoute?l('Acte la încărcare','Документы при погрузке'):eventId?l('Dovezi pentru reconciliere','Подтверждения для сверки'):
+    }}><Camera size={16}/>{l('Dovezi','Подтверждения')}</button>
+    {open&&<Dialog title={eventId?l('Dovezi pentru reconciliere','Подтверждения для сверки'):
       l('Dovezi de livrare','Подтверждения доставки')} onClose={close}>
-      <Failure error={error||(!showPad&&data.error)}/>
-      {capture&&!serverReadable&&<p className="notice warn" role="status">{showPad?
-        l('Semnătura se salvează pe telefon până la sincronizare.','Подпись сохранится на телефоне до синхронизации.'):
-        l('Dovezile se salvează pe telefon. Trimiterea urmează după sincronizarea rezultatului.',
-          'Подтверждения сохраняются на телефоне и отправляются после синхронизации результата.')}</p>}
+      <Failure error={error||data.error}/>
+      {capture&&!serverReadable&&<p className="notice warn" role="status">{l('Dovezile se salvează pe telefon. Trimiterea urmează după sincronizarea rezultatului.',
+        'Подтверждения сохраняются на телефоне и отправляются после синхронизации результата.')}</p>}
       {busy&&<p className="notice" role="status">{capture?l('Se salvează dovada…','Подтверждение сохраняется…'):
         l('Se actualizează dovada…','Подтверждение обновляется…')}</p>}
       {erasureQueued&&<p className="notice good" role="status">{l('Acces retras. Fișierul va fi șters.','Доступ закрыт. Файл будет удалён.')}</p>}
-      {!showPad&&!!files.length&&<ul className="plain-list proof-items" aria-label={l('Dovezi pe telefon','Подтверждения на телефоне')}>
-        {files.map(item=><li key={item.id}><strong>{proofLabel(item.kind,l)}
-          {item.signerFirstName&&` · ${item.signerFirstName} ${item.signerLastName}`}</strong>
-          <span>{item.code?label(item.code,l):l(...savedOnPhone)}</span></li>)}
+      {!!files.length&&<ul className="plain-list proof-items" aria-label={l('Dovezi pe telefon','Подтверждения на телефоне')}>
+        {files.map(item=><li key={item.id}><strong>{item.kind==='SIGNATURE'?l('Semnătură','Подпись'):l('Fotografie','Фото')}</strong>
+          <span>{item.code?label(item.code,l):l('Salvată pe telefon','Сохранено на телефоне')}</span></li>)}
       </ul>}
-      {!showPad&&(serverReadable&&data.loading&&!data.data?<Loading/>:serverReadable&&data.data?.items.length?<ul className="plain-list proof-items">
+      {serverReadable&&data.loading&&!data.data?<Loading/>:serverReadable&&data.data?.items.length?<ul className="plain-list proof-items">
         {data.data.items.map(item=><li key={item.id} className={manage?'proof-retention-item':undefined}>
-          <div className="proof-file-line"><span>{proofLabel(item.kind,l)} · {Math.ceil(item.size_bytes/1024)} {l('KiB','КиБ')}
-            {item.signer_first_name&&<small>{item.signer_first_name} {item.signer_last_name}</small>}
+          <div className="proof-file-line"><span>{item.kind==='SIGNATURE'
+            ?l('Semnătură','Подпись'):l('Fotografie','Фото')} · {Math.ceil(item.size_bytes/1024)} {l('KiB','КиБ')}
             {manage&&item.held&&<small className="proof-hold"><Shield size={14}/>{l('Protejată','Защищено')}</small>}</span>
             <ScopedDownload className="text-button" path={'/v1/proofs/'+item.id+'/content'} name={'proof-'+item.id}>
               {l('Descarcă','Скачать')}
@@ -200,39 +177,26 @@ export function ProofButton({attempt,reconciliation,loadingRoute,capture,allowSi
             </div>
           </div>}
         </li>)}</ul>
-        :serverReadable&&!files.length&&<Empty>{l('Nicio dovadă încărcată.','Подтверждений пока нет.')}</Empty>)}
-      {capture&&!showPad&&<div className="proof-photo">
-        {!loadingRoute&&<input ref={photoPicker} type="file" hidden aria-label={l('Fișier fotografie','Файл фотографии')}
-          accept="image/jpeg,image/png" capture="environment" onChange={e=>pickPhoto(e,'PHOTO')}/>}
-        <input ref={documentPicker} type="file" hidden aria-label={l('Fișier act','Файл документа')}
-          accept="image/jpeg,image/png" capture="environment" onChange={e=>pickPhoto(e,'DOCUMENT')}/>
-        {!loadingRoute&&<button type="button" className="button secondary" disabled={busy} aria-describedby={photoHintId}
-          onClick={()=>photoPicker.current?.click()}>
-          <Camera size={16}/>{l('Adaugă o fotografie','Добавить фото')}</button>}
+        :serverReadable&&!files.length&&<Empty>{l('Nicio dovadă încărcată.','Подтверждений пока нет.')}</Empty>}
+      {capture&&<div className="proof-photo">
+        <input ref={photoPicker} type="file" hidden accept="image/jpeg,image/png" capture="environment" onChange={pickPhoto}/>
         <button type="button" className="button secondary" disabled={busy} aria-describedby={photoHintId}
-          onClick={()=>documentPicker.current?.click()}><ScanLine size={16}/>{l('Scanează un act','Сканировать документ')}</button>
+          onClick={()=>photoPicker.current?.click()}>
+          <Camera size={16}/>{l('Adaugă o fotografie','Добавить фото')}</button>
         <small className="hint" id={photoHintId}>{l('JPEG sau PNG, până la 5 MiB','JPEG или PNG, до 5 МиБ')}</small>
       </div>}
       {capture&&allowSignature&&<div className="signature-pad">
-        <button type="button" className="text-button" aria-expanded={showPad} aria-controls={signatureId} disabled={busy}
-          onClick={()=>setShowPad(value=>!value)}><PenLine size={16}/>{showPad?l('Înapoi la dovezi','К подтверждениям'):
-          l('Semnătură de primire','Подпись получателя')}</button>
-        <div id={signatureId} className="stack compact-stack" hidden={!showPad}>
-          <div className="signature-names">
-            <label className="field">{l('Prenume','Имя')}<input autoComplete="off" maxLength={80} value={firstName}
-              onChange={event=>setFirstName(event.target.value)} disabled={busy}/></label>
-            <label className="field">{l('Nume de familie','Фамилия')}<input autoComplete="off" maxLength={80} value={lastName}
-              onChange={event=>setLastName(event.target.value)} disabled={busy}/></label>
-          </div>
-          <p className="hint">{l('Semnând în chenar, destinatarul confirmă primirea livrării.',
-            'Подписываясь в поле, получатель подтверждает получение доставки.')}</p>
+        <button type="button" className="text-button" aria-expanded={showPad} aria-controls={signatureId}
+          onClick={()=>setShowPad(value=>!value)}><PenLine size={16}/>{l('Semnătură de primire','Подпись получателя')}</button>
+        <div id={signatureId} hidden={!showPad}>
+          <p className="hint">{l('Destinatarul semnează în chenar.','Получатель расписывается в поле.')}</p>
           <div className="signature-area"><canvas ref={canvas} width={800} height={360} role="img"
             aria-label={l('Zonă de semnare','Поле для подписи')} onPointerDown={beginStroke}
             onPointerMove={drawStroke} onPointerUp={endStroke} onPointerCancel={endStroke} onLostPointerCapture={endStroke}/></div>
           <div className="form-actions wrap">
             <button type="button" className="button secondary" disabled={busy||!hasInk} onClick={clearSignature}>{l('Șterge','Очистить')}</button>
-            <button type="button" className="button primary" disabled={busy||!hasInk||!firstName.trim()||!lastName.trim()}
-              onClick={()=>void send('RECEIPT',signatureImage)}>{l('Salvează semnătura','Сохранить подпись')}</button>
+            <button type="button" className="button primary" disabled={busy||!hasInk}
+              onClick={()=>void send('SIGNATURE',signatureImage)}>{l('Salvează semnătura','Сохранить подпись')}</button>
           </div>
         </div>
       </div>}

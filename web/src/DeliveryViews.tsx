@@ -10,9 +10,8 @@ const MapView=lazy(()=>import('./MapView'))
 
 const eligibilityValues=['ready','blocked','excluded','cancelled']
 const executionValues=['pending','in_progress','delivered','failed','rescheduled']
-const sizeValues=['small','large','unknown']
-type Filters={status:string;execution:string;source:string;size:string;threshold:string}
-const emptyFilters:Filters={status:'',execution:'',source:'',size:'',threshold:'30'}
+type Filters={status:string;execution:string;source:string}
+const emptyFilters:Filters={status:'',execution:'',source:''}
 const batchLimit=20
 type StagedPin={item:Delivery;lat:number;lon:number}
 
@@ -22,9 +21,7 @@ function savedFilters(key:string):Filters {
     return {
       status:eligibilityValues.includes(saved?.status)?saved.status:'',
       execution:executionValues.includes(saved?.execution)?saved.execution:'',
-      source:typeof saved?.source==='string'&&/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(saved.source)?saved.source:'',
-      size:sizeValues.includes(saved?.size)?saved.size:'',
-      threshold:Number(saved?.threshold)>=0.001&&Number(saved?.threshold)<=10000?String(saved.threshold):'30'
+      source:typeof saved?.source==='string'&&/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(saved.source)?saved.source:''
     }
   }catch{return emptyFilters}
 }
@@ -55,10 +52,6 @@ export function Deliveries({query,revision,onPin,originalDate,refresh,profile,ov
   if(filters.status)params.set('status',filters.status)
   if(filters.execution)params.set('execution_state',filters.execution)
   if(filters.source)params.set('source_id',filters.source)
-  const grams=Math.round(Number(filters.threshold)*1000)
-  const validThreshold=Number.isFinite(grams)&&grams>=1&&grams<=10_000_000
-  if(filters.size==='unknown'||filters.size&&validThreshold)params.set('size',filters.size)
-  if(validThreshold&&filters.size)params.set('size_threshold_grams',String(grams))
   const key=params.toString()
   const cursor=page?.key===key?page.cursor:''
   if(cursor)params.set('cursor',cursor)
@@ -119,21 +112,7 @@ export function Deliveries({query,revision,onPin,originalDate,refresh,profile,ov
             <option value={filters.source}>{l('Sursă selectată','Выбранный источник')}</option>}
           {connections.data?.items.map(source=><option key={source.id} value={source.id}>{source.name}</option>)}
         </select></label>
-      <label className="inline-field"><span>{l('Mărime după greutate','Размер по весу')}</span>
-        <select value={filters.size} onChange={e=>updateFilters({...filters,size:e.target.value})}>
-          <option value="">{l('Toate','Все')}</option>
-          <option value="small">{l('Mici','Малые')}</option>
-          <option value="large">{l('Mari','Крупные')}</option>
-          <option value="unknown">{l('Greutate necunoscută','Вес неизвестен')}</option>
-        </select></label>
-      {['small','large'].includes(filters.size)&&<label className="inline-field weight-threshold">
-        <span>{l('Prag în kg','Порог в кг')}</span>
-        <input type="number" value={filters.threshold} min="0.001" max="10000" step="0.001" aria-invalid={!validThreshold}
-          onChange={e=>updateFilters({...filters,threshold:e.target.value})} onBlur={()=>{
-            if(!validThreshold)updateFilters({...filters,threshold:'30'})
-          }}/>
-      </label>}
-      {(filters.status||filters.execution||filters.source||filters.size)&&<button className="text-button" onClick={()=>updateFilters(emptyFilters)}>
+      {(filters.status||filters.execution||filters.source)&&<button className="text-button" onClick={()=>updateFilters(emptyFilters)}>
         {l('Resetează filtrele','Сбросить фильтры')}</button>}
       <span className="small-label">{shown.length} {l('afișate','показано')}</span>
     </div>
@@ -260,7 +239,6 @@ type ImportTemplate={id:string;name:string;format:'csv'|'xlsx'}
 export function FileImportDialog({onClose,onComplete}:{onClose:()=>void;onComplete:()=>void}) {
   const {l}=useLanguage()
   const [file,setFile]=useState<File|null>(null)
-  const [extensionSource,setExtensionSource]=useState('')
   const [delimiter,setDelimiter]=useState('')
   const [sheet,setSheet]=useState(0)
   const [mapping,setMapping]=useState<Record<string,string>>({})
@@ -283,7 +261,6 @@ export function FileImportDialog({onClose,onComplete}:{onClose:()=>void;onComple
   function form(){
     const body=new FormData()
     if(file) body.append('file',file)
-    if(extensionSource)body.set('extension_origin',extensionSource)
     if(templateId)body.set('template_id',templateId)
     else{body.set('delimiter',delimiter);body.set('sheet',String(sheet));body.set('mapping',JSON.stringify(mapping))}
     return body
@@ -331,7 +308,6 @@ export function FileImportDialog({onClose,onComplete}:{onClose:()=>void;onComple
   return <Dialog title={l('Importă livrări','Импорт доставок')} wide onClose={()=>{if(!busy)onClose()}}>
     <Failure error={error||result.error||templates.error}/>
     {!job&&<div className="stack compact-stack">
-      {extensionSource&&<p className="notice" role="status">{l('Sursa extensiei','Источник расширения')} <bdi>{extensionSource}</bdi></p>}
       {!!templates.data?.items.length&&<div className="stack compact-stack">
         <label className="field">{l('Șablon de import','Шаблон импорта')}
           <select value={templateId} disabled={busy} onChange={event=>selectTemplate(event.target.value)}>
@@ -349,16 +325,9 @@ export function FileImportDialog({onClose,onComplete}:{onClose:()=>void;onComple
       <label className="file-picker"><FileSpreadsheet size={24}/><span><strong>{file?.name||l('Fișier CSV sau XLSX','Файл CSV или XLSX')}</strong>
         <small>{l('Până la 10 MiB și 10.000 de rânduri, cu un ID stabil pentru fiecare livrare.','До 10 МиБ и 10 000 строк со стабильным идентификатором доставки.')}</small></span>
         <span className="button secondary" aria-hidden="true">{file?l('Schimbă fișierul','Заменить файл'):l('Alege fișierul','Выбрать файл')}</span>
-        <input type="file" className="sr-only" accept=".csv,.xlsx" disabled={busy} data-routebridge-extension-import
+        <input type="file" className="sr-only" accept=".csv,.xlsx" disabled={busy}
           aria-label={file?l('Schimbă fișierul','Заменить файл'):l('Alege fișierul','Выбрать файл')}
-          onChange={e=>{
-            const selected=e.target.files?.[0]||null
-            const source=e.target.dataset.extensionSource||''
-            delete e.target.dataset.extensionSource
-            if(source)selectTemplate('')
-            setExtensionSource(source)
-            setFile(selected);setError(undefined);setTemplateSaved(false);setPreview(null);setSheet(0);setMapping({});setKey(crypto.randomUUID())
-          }}/></label>
+          onChange={e=>{setFile(e.target.files?.[0]||null);setError(undefined);setTemplateSaved(false);setPreview(null);setSheet(0);setMapping({});setKey(crypto.randomUUID())}}/></label>
       {!templateId&&<div className="form-grid">
         {file?.name.toLowerCase().endsWith('.csv')&&<label className="field">{l('Separator','Разделитель')}<select value={delimiter} disabled={busy}
           onChange={e=>{setDelimiter(e.target.value);setMapping({});setPreview(null);setError(undefined);setKey(crypto.randomUUID())}}>

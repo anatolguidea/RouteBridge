@@ -1,4 +1,4 @@
-FROM node:24.23.0-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f AS build
+FROM node:24.17.0-bookworm-slim@sha256:862263c612aa437e3037674b85419622a9d93bff80aa1eee5398dfe686375532 AS build
 WORKDIR /src
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -7,9 +7,7 @@ ARG VITE_MAP_STYLE_URL
 ARG VITE_DEMO_LOGIN=false
 RUN npm run build
 
-FROM nginx:1.30.8-alpine@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3
-RUN apk upgrade --no-cache
-ENV RB_INGRESS_PROXY_IP=127.0.0.1 NGINX_ENVSUBST_FILTER=^RB_INGRESS_PROXY_IP$
-COPY infra/nginx.conf /etc/nginx/templates/default.conf.template
+FROM nginx:1.28.2-alpine@sha256:5b4900b042ccfa8b0a73df622c3a60f2322faeb2be800cbee5aa7b44d241649e
+COPY infra/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /src/dist /usr/share/nginx/html
 EXPOSE 8080

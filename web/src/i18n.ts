@@ -3,7 +3,6 @@ import {ApiError} from './api'
 export type Language='ro'|'ru'
 export type L=(ro:string,ru:string)=>string
 export const LanguageContext=createContext<Language>('ro')
-export const savedOnPhone=['Salvat pe telefon','Сохранено на телефоне'] as const
 export function useLanguage() {
   const lang=useContext(LanguageContext)
   const l:L=(ro,ru)=>lang==='ru'?ru:ro
@@ -12,11 +11,6 @@ export function useLanguage() {
 const labels:Record<string,[string,string]>={
  PLANS_NOT_COMPARABLE:['Planurile folosesc date sau selecții diferite.','В планах разные данные или подборки.'],
  INVALID_MAPPING:['Verifică formatul JSON al mapării.','Проверьте формат JSON сопоставления.'],
- INVALID_EXTENSION_ORIGIN:['Originea importului din extensie este invalidă. Pregătește lotul din nou.','Адрес источника расширения недействителен. Подготовьте пакет заново.'],
- INVALID_BITRIX_CURSOR:['Bitrix24 a trimis paginarea incompletă. Reia sincronizarea după verificarea portalului.','Bitrix24 вернул некорректный указатель страницы. Проверьте портал и повторите синхронизацию.'],
- CRM_INVALID_RESPONSE:['CRM a trimis un răspuns incomplet. Verifică sursa și reîncearcă.','CRM вернула неполный ответ. Проверьте источник и повторите попытку.'],
- CRM_OAUTH_CODE_REJECTED:['amoCRM a refuzat codul. Verifică integrarea și adresa de redirecționare, apoi generează un cod nou.','amoCRM отклонила код. Проверьте интеграцию и адрес перенаправления, затем получите новый код.'],
- AMBIGUOUS_CRM_CREDENTIALS:['Trimite un cod de autorizare sau tokenurile existente.','Укажите код авторизации или существующие токены.'],
  INVALID_CRM_PIPELINE:['Introdu ID-ul numeric al fluxului CRM.','Введите числовой ID воронки CRM.'],
  INVALID_STATUS_RULE:['Completează cel puțin o etapă eligibilă. Folosește coduri distincte pentru eligibilitate și anulare.',
   'Укажите хотя бы один этап для импорта. Для импорта и отмены используйте разные коды.'],
@@ -51,15 +45,11 @@ const labels:Record<string,[string,string]>={
  INVALID_PROOF_ERASURE_REASON:['Alege motivul eliminării.','Выберите причину удаления.'],
  INVALID_PROOF_CONTEXT:['Alege o tentativă sau un eveniment de reconciliere pentru dovadă.','Выберите попытку или событие сверки для подтверждения.'],
  LOCAL_PROOF_SIZE:['Alege o fotografie de cel mult 5 MiB sau o semnătură de cel mult 1 MiB.','Фото должно быть до 5 МиБ, подпись — до 1 МиБ.'],
- LOCAL_PROOF_READ_FAILED:['Fișierul nu a putut fi citit. Alege fotografia din nou sau reînregistrează semnătura.','Не удалось прочитать файл. Выберите фото заново или повторите подпись.'],
- LOCAL_WRITE_FAILED:['Telefonul nu a putut salva datele. Verifică spațiul disponibil și reîncearcă.','Не удалось сохранить данные на телефоне. Проверьте свободное место и повторите попытку.'],
  LOCAL_PROOF_LIMIT:['Spațiul alocat dovezilor în așteptare a fost atins. Sincronizează dovezile sau elimină un fișier local.','Очередь подтверждений заполнена. Отправьте подтверждения или удалите файл с телефона.'],
  LOCAL_PROOF_EVENT_MISSING:['Dovada rămâne pe telefon. Rezultatul necesar pentru trimitere lipsește.','Подтверждение остаётся на телефоне. Результат для отправки не найден.'],
  LOCAL_DB_BLOCKED:['Închide celelalte file RouteBridge și reîncarcă pentru a actualiza stocarea locală.','Закройте другие вкладки RouteBridge и обновите страницу для обновления хранилища.'],
  OFFLINE_SCOPE_CHANGED:['Reintră în contul și firma în care ai salvat datele pentru a le sincroniza.','Войдите в аккаунт и компанию, где данные были сохранены.'],
  INVALID_SIGNATURE_IMAGE:['Imaginea semnăturii nu a fost acceptată. Șterge și semnează din nou.','Изображение подписи не принято. Очистите поле и распишитесь ещё раз.'],
- INVALID_DOCUMENT_IMAGE:['Actul trebuie să fie o imagine JPEG sau PNG lizibilă.','Загрузите читаемый документ в формате JPEG или PNG.'],
- INVALID_RECEIPT_SIGNER:['Introdu prenumele și numele de familie ale destinatarului.','Введите имя и фамилию получателя.'],
  SIGNATURE_ENCODING_FAILED:['Semnătura nu a putut fi pregătită. Încearcă din nou.','Не удалось подготовить подпись. Попробуйте ещё раз.'],
  UPLOAD_INTENT_EXPIRED:['Sesiunea de încărcare a expirat. Trimite din nou dovada.','Время загрузки истекло. Отправьте подтверждение ещё раз.'],
  SIGNATURE_REQUIRES_DELIVERY:['Semnătura se poate adăuga după confirmarea predării.','Подпись можно добавить после подтверждения доставки.'],
@@ -92,8 +82,7 @@ const labels:Record<string,[string,string]>={
   'Для этой операции нужен действующий тариф компании. Попросите администратора проверить подписку.'],
  SUBSCRIPTION_ACTIVE:['Activ','Активен'],SUBSCRIPTION_SCHEDULED:['Programat','Запланирован'],
  SUBSCRIPTION_EXPIRED:['Expirat','Истёк'],SUBSCRIPTION_INACTIVE:['Inactiv','Неактивен'],
- IMPORT_ROWS:['Rânduri de import','Строки импорта'],FILE_PREVIEWS:['Previzualizări și importuri de fișiere','Предпросмотры и импорт файлов'],
- FILE_IMPORT_BUSY:['Se procesează alte fișiere. Încearcă din nou în câteva secunde.','Обрабатываются другие файлы. Повторите попытку через несколько секунд.'],
+ IMPORT_ROWS:['Rânduri de import','Строки импорта'],FILE_PREVIEWS:['Previzualizări de fișiere','Предпросмотры файлов'],
  GEOCODER_REQUESTS:['Cereri către geocoder','Запросы к геокодеру'],PLANNING_REQUESTS:['Calcule de rută','Расчёты маршрутов'],
  TECHNICAL_LIMIT_REACHED:['Limita tehnică a fost atinsă. Încearcă din nou după resetarea cotei.',
   'Достигнут технический лимит. Повторите запрос после его сброса.'],
@@ -240,12 +229,6 @@ const labels:Record<string,[string,string]>={
  ADDRESS_CONFIRMED:['Pin confirmat','Точка подтверждена'],
  DELIVERY_RESCHEDULED:['Livrare reprogramată','Доставка перенесена'],
  DELIVERY_ROUTE_PUBLISHED:['Adăugată la o rută publicată','Добавлена в опубликованный маршрут'],
- DELIVERY_LOADED:['În mașină la curier','Загружено в машину курьера'],
- DELIVERY_SERVICE_STARTED:['În proces de livrare','Доставляется'],
- INVALID_DRAFT_ROUTES:['Adaugă cel puțin o rută cu opriri.','Добавьте хотя бы один маршрут с остановками.'],
- INVALID_DRAFT_ROUTE:['Verifică turele și opririle alese.','Проверьте выбранные смены и остановки.'],
- INVALID_DRAFT_STOP:['Opririle trebuie să fie disponibile și repartizate o singură dată.','Каждая доступная остановка назначается только один раз.'],
- MANUAL_REQUIRED_STOPS_UNASSIGNED:['Repartizează toate opririle obligatorii.','Назначьте все обязательные остановки.'],
  DELIVERY_ATTEMPT:['Tentativă înregistrată','Попытка зарегистрирована'],
  STOP_RETURNED:['Retur înregistrat','Возврат зарегистрирован'],
  ROUTE_WITHDRAWN:['Rută retrasă','Маршрут отозван'],

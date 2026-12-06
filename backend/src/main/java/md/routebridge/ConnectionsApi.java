@@ -84,7 +84,7 @@ final class ConnectionsApi {
         }
         if (!Set.of("BITRIX24","AMOCRM").contains(provider)) throw Problem.bad("UNSUPPORTED_PROVIDER");
         String host=transport.host(Problem.text(body,"domain",190),provider);
-        var credentials=credentials(body,provider,host);
+        var credentials=credentials(body,provider);
         String encrypted=transport.seal(id,credentials);
         var candidate=new CrmProfile.Connection(a.tenant(),id,provider,host,encrypted,db.json.nullNode(),null);
         String account=profile.account(candidate);
@@ -106,7 +106,7 @@ final class ConnectionsApi {
     @PostMapping("/connections/{id}/reauthorize") Map<String,Object> reconnect(Principal p,HttpServletRequest req,@PathVariable UUID id,@RequestBody JsonNode body) {
         var a=admin(p,req);
         var old=crm.load(a.tenant(),id,null);
-        String encrypted=transport.seal(id,credentials(body,old.provider(),old.host()));
+        String encrypted=transport.seal(id,credentials(body,old.provider()));
         var candidate=new CrmProfile.Connection(a.tenant(),id,old.provider(),old.host(),encrypted,old.mapping(),old.mappingVersion());
         String actual=profile.account(candidate);
         crm.changeConnection(a.tenant(),id,()->{
@@ -219,13 +219,9 @@ final class ConnectionsApi {
     private String callbackPath(String provider,String secret) {
         return "/callbacks/"+provider.toLowerCase(Locale.ROOT)+"/"+secret;
     }
-    private JsonNode credentials(JsonNode body,String provider,String host) {
+    private JsonNode credentials(JsonNode body,String provider) {
         var result=db.json.createObjectNode();
         if (provider.equals("BITRIX24")) return result.put("webhook",Problem.text(body,"webhook",260));
-        if (body.hasNonNull("authorization_code")) {
-            if (body.hasNonNull("access_token") || body.hasNonNull("refresh_token")) throw Problem.bad("AMBIGUOUS_CRM_CREDENTIALS");
-            return profile.exchangeAmoCode(host,body);
-        }
         result.put("access_token",Problem.text(body,"access_token",8192));
         String clientId=Problem.nullable(body,"client_id",8192);
         if (clientId!=null) result.put("client_id",clientId);

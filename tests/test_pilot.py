@@ -4,7 +4,6 @@ import base64
 import concurrent.futures
 import csv
 import datetime as dt
-from getpass import getpass
 import hashlib
 import http.cookiejar
 import json
@@ -55,21 +54,6 @@ class Client:
             }).encode(), headers={"Content-Type": "application/x-www-form-urlencoded"}, expected=204)
             self.csrf = None
 
-    def complete_mfa(self):
-        path = "/v1/session/mfa"
-        state = self.call(path)["state"]
-        if state == "READY":
-            return
-        if state != "VERIFY":
-            raise SystemExit(f"MFA state {state}. Complete enrollment in RouteBridge and sign in again.")
-        if not sys.stdin.isatty():
-            raise SystemExit("Use an interactive terminal to enter the one-time authenticator code.")
-        code = getpass("RouteBridge authenticator code: ").strip()
-        if len(code) != 6 or not code.isascii() or not code.isdigit():
-            raise SystemExit("Enter the six-digit code from the authenticator.")
-        self.call(path + "/verify", "POST", {"code": code}, expected=204)
-        self.csrf = None
-
     def call(self, path, method="GET", body=None, *, key=None, headers=None, expected=200, raw=False, response_headers=None):
         headers = dict(headers or {})
         if self.bearer:
@@ -96,9 +80,8 @@ class Client:
                 response_headers.update((name.lower(), value) for name, value in response.headers.items())
         return (value if raw else json.loads(value)) if value else None
 
-    def job(self, response, timeout=35):
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
+    def job(self, response):
+        for _ in range(140):
             result = self.call(response["status_url"])
             if result["state"] in ("DONE", "FAILED", "STALE", "CANCELLED"):
                 if result["state"] != "DONE":
@@ -504,36 +487,6 @@ class Pilot(unittest.TestCase):
                         self.owner.call('/v1/file-imports/templates/' + wrong['id'], 'DELETE', expected=204)
             finally:
                 self.owner.call('/v1/file-imports/templates/' + template['id'], 'DELETE', expected=204)
-
-    def test_extension_origins_scope_identical_order_ids(self):
-        external = 'extension-' + self.run_id
-        boundary = 'RB-' + unique()
-        binary = ('source_record_id,address,delivery_date,weight_grams,phone\r\n'
-                  f'{external},Adresa sintetică,{self.day},4000,+37300000000\r\n').encode()
-        data = (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="extension.csv"\r\n'
-                'Content-Type: text/csv\r\n\r\n').encode() + binary + f'\r\n--{boundary}--\r\n'.encode()
-        headers = {'Content-Type': 'multipart/form-data; boundary=' + boundary}
-
-        def submit(origin, key):
-            path = '/v1/file-imports?' + urllib.parse.urlencode({'extension_origin': origin})
-            return self.owner.call(path, 'POST', data, headers=headers, key=key, expected=202)
-
-        for invalid in ('https://crm.example/private', 'https://user@crm.example', 'file:///orders'):
-            path = '/v1/file-imports/preview?' + urllib.parse.urlencode({'extension_origin': invalid})
-            error = self.owner.call(path, 'POST', data, headers=headers, expected=400)
-            self.assertEqual(error['code'], 'INVALID_EXTENSION_ORIGIN')
-
-        first_origin, second_origin = 'https://crm-one.example', 'https://crm-two.example'
-        key = unique()
-        accepted = submit(first_origin, key)
-        self.assertEqual(submit(first_origin, key), accepted)
-        first = self.owner.job(accepted)['result']['items'][0]['delivery_id']
-        second = self.owner.job(submit(second_origin, unique()))['result']['items'][0]['delivery_id']
-        again = self.owner.job(submit(first_origin, unique()))['result']['items'][0]
-        self.assertNotEqual(first, second)
-        self.assertEqual(again['result'], 'unchanged')
-        matching = {item['id'] for item in self.daily() if item['external_id'] == external}
-        self.assertEqual(matching, {first, second})
 
     def test_05_source_freshness_is_tenant_scoped(self):
         Client().call("/v1/source-freshness", expected=401)
@@ -1156,10 +1109,6 @@ class Pilot(unittest.TestCase):
             self.owner.call(path, 'POST', upload_data, headers=parts)
             headers = {}
             refused = self.owner.call(path, 'POST', upload_data, headers=parts, expected=429, response_headers=headers)
-            check_refused(refused, headers, 'FILE_PREVIEWS', preview_cap)
-            headers = {}
-            refused = self.owner.call('/v1/file-imports', 'POST', upload_data, headers=parts, key=unique(),
-                                      expected=429, response_headers=headers)
             check_refused(refused, headers, 'FILE_PREVIEWS', preview_cap)
             sql("""update technical_usage set window_start=window_start-interval '1 hour'
                     where tenant_id=:'tenant' and resource='FILE_PREVIEWS';""")

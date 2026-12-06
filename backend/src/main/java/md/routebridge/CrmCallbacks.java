@@ -14,7 +14,7 @@ import java.util.regex.Pattern;
 @RestController
 final class CrmCallbacks {
     record Signal(String account,String applicationToken,List<String> ids) {}
-    private static final Set<String> BITRIX_DEALS=Set.of("ONCRMDEALADD","ONCRMDEALUPDATE","ONCRMDEALDELETE","ONCRMDEALMOVETOCATEGORY");
+    private static final Set<String> BITRIX_DEALS=Set.of("ONCRMDEALADD","ONCRMDEALUPDATE","ONCRMDEALDELETE");
     private static final Set<String> AMO_ACTIONS=Set.of("add","update","status","delete","restore");
     private static final Pattern AMO_LEAD_ID=Pattern.compile("leads\\[(add|update|status|delete|restore)]\\[\\d+]\\[id]");
     private static final Pattern OBJECT_ID=Pattern.compile("[1-9][0-9]{0,17}");

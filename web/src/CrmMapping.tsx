@@ -217,7 +217,7 @@ export function CrmMappingReview({preview}:{preview:MappingPreview}) {
     {!sample?<Empty>{l('Fluxul nu are comenzi vizibile pentru acest test.','В этой воронке нет доступных заказов для проверки.')}</Empty>:<>
       <ul className="crm-review-counts" aria-label={l('Rezultate pe stări','Результаты по статусам')}>
         {Object.entries(preview.counts).map(([status,count])=><li key={status}>
-          {localized(classifications,status,l)} <strong>{countFormatter.format(count)}</strong></li>)}
+          <strong>{countFormatter.format(count)}</strong> {localized(classifications,status,l)}</li>)}
       </ul>
       <label className="field">{l('Comandă din eșantion','Заказ из выборки')}
         <select value={index} onChange={e=>setIndex(Number(e.target.value))}>

@@ -117,9 +117,7 @@ final class CrmTransport {
 
     JsonNode response(CrmBudget.Request limits,ClassicHttpResponse response) throws IOException {
         int status=response.getCode();
-        if (status==204) return db.json.nullNode();
         JsonNode payload=db.json.createObjectNode();
-        boolean hasDocument=false;
         if (limits.method()!=null || status>=200 && status<300) {
             var entity=response.getEntity();
             if (entity!=null && status!=204) {
@@ -129,10 +127,7 @@ final class CrmTransport {
                     if (bytes.length>0) {
                         try {
                             JsonNode document=db.json.readTree(bytes);
-                            if (document!=null && document.isContainerNode()) {
-                                payload=document;
-                                hasDocument=true;
-                            }
+                            if (document!=null && !document.isMissingNode()) payload=document;
                         } catch (com.fasterxml.jackson.core.JsonProcessingException invalid) {
                             if (status<300) throw Problem.unavailable("CRM_INVALID_RESPONSE");
                         }
@@ -144,13 +139,6 @@ final class CrmTransport {
         if (limits.method()!=null) {
             if ("QUERY_LIMIT_EXCEEDED".equals(code)) throw pause(limits.requestGates(),retryAfter(response,30));
             if ("OPERATION_TIME_LIMIT".equals(code)) throw pause(List.of(limits.method()),retryAfter(response,300));
-            switch (code) {
-                case "expired_token", "INVALID_CREDENTIALS", "NO_AUTH_FOUND" ->
-                    throw new Problem(401,"CRM_REAUTH_REQUIRED",Map.of());
-                case "ACCESS_DENIED", "insufficient_scope", "REST_API_ACCESS_DENIED" ->
-                    throw new Problem(403,"CRM_PERMISSION_LOST",Map.of());
-                case "NOT_FOUND", "CRM_ITEM_NOT_FOUND" -> throw Problem.missing("CRM_OBJECT_NOT_VISIBLE");
-            }
             var time=payload.path("time");
             if (status>=200 && status<300 && time.path("operating").asDouble(0)>=360) {
                 long reset=time.path("operating_reset_at").asLong(0);
@@ -165,8 +153,6 @@ final class CrmTransport {
         if (status==404) throw Problem.missing("CRM_OBJECT_NOT_VISIBLE");
         if (status>=500) throw Problem.unavailable("CRM_TEMPORARY_FAILURE");
         if (status<200 || status>=300) throw Problem.bad("CRM_REQUEST_REJECTED");
-        if (!hasDocument) throw Problem.unavailable("CRM_INVALID_RESPONSE");
-        if (limits.method()!=null && payload.has("error")) throw Problem.bad("BITRIX_REQUEST_REJECTED");
         return payload;
     }
 

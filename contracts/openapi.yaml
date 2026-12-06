@@ -103,19 +103,6 @@ paths:
         '200': {description: Sursele fără secrete}
     post:
       summary: Creează o sursă API, Bitrix24 sau amoCRM
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              allOf:
-                - {$ref: '#/components/schemas/CrmCredentials'}
-                - type: object
-                  required: [provider, name]
-                  properties:
-                    provider: {enum: [API, BITRIX24, AMOCRM]}
-                    name: {type: string, maxLength: 100}
-                    domain: {type: string, maxLength: 190, description: Domeniul aprobat pentru Bitrix24 sau amoCRM}
       responses:
         '200': {description: ID și cheia API sau calea callback afișată o singură dată}
         '402': {$ref: '#/components/responses/Problem'}
@@ -188,11 +175,6 @@ paths:
     parameters: [{$ref: '#/components/parameters/Id'}]
     post:
       summary: Reautorizează același cont CRM
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/CrmCredentials'}
       responses:
         '200': {description: ID-ul conexiunii păstrate}
         '401': {$ref: '#/components/responses/Problem'}
@@ -317,7 +299,7 @@ paths:
         '200': {description: Coloane, foi și exemple}
         '400': {$ref: '#/components/responses/Problem'}
         '404': {$ref: '#/components/responses/Problem'}
-        '429': {$ref: '#/components/responses/FileImportLimit'}
+        '429': {$ref: '#/components/responses/TechnicalLimit'}
   /v1/file-imports:
     post:
       summary: Import de fișier
@@ -327,7 +309,7 @@ paths:
         '202': {$ref: '#/components/responses/Accepted'}
         '400': {$ref: '#/components/responses/Problem'}
         '404': {$ref: '#/components/responses/Problem'}
-        '429': {$ref: '#/components/responses/FileImportLimit'}
+        '429': {$ref: '#/components/responses/TechnicalLimit'}
   /v1/file-imports/templates:
     get:
       summary: Listează șabloanele de import ale firmei active
@@ -372,8 +354,6 @@ paths:
         - {name: status, in: query, schema: {enum: [ready, blocked, cancelled, excluded]}}
         - {name: execution_state, in: query, schema: {enum: [pending, in_progress, delivered, failed, rescheduled]}}
         - {name: source_id, in: query, schema: {type: string, format: uuid}}
-        - {name: size, in: query, schema: {enum: [small, large, unknown]}, description: Mici până la prag inclusiv sau mari peste prag.}
-        - {name: size_threshold_grams, in: query, schema: {type: integer, minimum: 1, maximum: 10000000, default: 30000}}
       responses:
         '200': {description: Elemente și next_cursor. O livrare legată are source_primary_id și starea operațională excluded.}
   /v1/deliveries/source-matches:
@@ -769,9 +749,9 @@ paths:
         - {$ref: '#/components/parameters/Day'}
         - {name: replaces_route_id, in: query, schema: {type: string, format: uuid}}
       responses:
-        '200': {description: 'Calculele firmei active. Fiecare calcul informează prin replaces_route_id ce rută revizuiește, dacă este cazul.'}
+        '200': {description: Calculele firmei active}
     post:
-      summary: Creează o propunere optimizată sau verifică o repartizare manuală
+      summary: Creează un snapshot și un job de optimizare
       description: O revizie păstrează ruta inițială în serviciu cât timp este calculată noua propunere.
       parameters: [{$ref: '#/components/parameters/Idempotency'}]
       requestBody:
@@ -786,25 +766,9 @@ paths:
                 depot_id: {type: string, format: uuid}
                 search_budget_seconds: {type: integer, minimum: 1, maximum: 60, default: 30}
                 locks: {type: object, additionalProperties: {type: string, format: uuid}}
-                manual_routes:
-                  type: array
-                  minItems: 1
-                  maxItems: 10
-                  items:
-                    type: object
-                    required: [vehicle, stop_ids]
-                    properties:
-                      vehicle: {type: string, format: uuid, description: ID-ul turei selectate}
-                      stop_ids:
-                        type: array
-                        minItems: 1
-                        maxItems: 200
-                        uniqueItems: true
-                        items: {type: string, format: uuid, description: ID-ul livrării în ordinea vizitei}
                 replacement: {$ref: '#/components/schemas/RouteReplacement'}
       responses:
         '202': {$ref: '#/components/responses/Accepted'}
-        '400': {$ref: '#/components/responses/Problem'}
         '409': {$ref: '#/components/responses/Problem'}
         '429': {$ref: '#/components/responses/TechnicalLimit'}
   /v1/planning-time:
@@ -1128,12 +1092,11 @@ paths:
         '409': {$ref: '#/components/responses/Problem'}
   /v1/proofs:
     get:
-      summary: Listează dovezile unei tentative, ale unui eveniment de reconciliere sau ale încărcării unei rute
-      description: Folosește exact un identificator.
+      summary: Listează dovezile unei tentative sau ale unui eveniment de reconciliere
+      description: Folosește exact unul dintre cei doi identificatori.
       parameters:
         - {name: attempt_id, in: query, schema: {type: string, format: uuid}}
         - {name: reconciliation_event_id, in: query, schema: {type: string, format: uuid}}
-        - {name: loading_route_id, in: query, schema: {type: string, format: uuid}}
       responses:
         '200':
           description: Dovezile accesibile în firma activă
@@ -1150,18 +1113,16 @@ paths:
                       required: [id, kind, media_type, size_bytes, held]
                       properties:
                         id: {type: string, format: uuid}
-                        kind: {enum: [PHOTO, SIGNATURE, DOCUMENT, RECEIPT]}
+                        kind: {enum: [PHOTO, SIGNATURE]}
                         media_type: {enum: [image/jpeg, image/png]}
                         size_bytes: {type: integer}
-                        signer_first_name: {type: [string, 'null']}
-                        signer_last_name: {type: [string, 'null']}
                         held: {type: boolean, description: Dovada este protejată de eliminare}
         '400': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
         '404': {$ref: '#/components/responses/Problem'}
   /v1/proofs/upload-intents:
     post:
-      summary: Alocă o încărcare temporară pentru o fotografie, un act sau o confirmare semnată
+      summary: Alocă o încărcare temporară pentru o fotografie sau semnătură
       description: O semnătură cere un rezultat de predare. Dovezile de reconciliere urmează rezultatul înregistrat pentru oprire. Retrimiterea aceluiași proof_id permite reluarea sau reînnoirea încărcării. Un identificator trimis spre eliminare primește 410.
       parameters: [{$ref: '#/components/parameters/OfflineScope'}]
       requestBody:
@@ -1174,39 +1135,22 @@ paths:
               oneOf:
                 - required: [attempt_id]
                 - required: [reconciliation_event_id]
-                - required: [loading_route_id]
               properties:
                 proof_id: {type: string, format: uuid}
                 attempt_id: {type: string, format: uuid}
                 reconciliation_event_id: {type: string, format: uuid}
-                loading_route_id: {type: string, format: uuid}
-                kind: {enum: [PHOTO, SIGNATURE, DOCUMENT, RECEIPT], default: PHOTO}
-                signer_first_name: {type: string, minLength: 1, maxLength: 80}
-                signer_last_name: {type: string, minLength: 1, maxLength: 80}
+                kind: {enum: [PHOTO, SIGNATURE], default: PHOTO}
                 media_type: {enum: [image/jpeg, image/png]}
                 size_bytes: {type: integer, minimum: 8, maximum: 5242880}
               allOf:
                 - if:
                     required: [kind]
                     properties:
-                      kind: {enum: [SIGNATURE, RECEIPT]}
+                      kind: {const: SIGNATURE}
                   then:
                     properties:
                       media_type: {const: image/png}
                       size_bytes: {maximum: 1048576}
-                - if:
-                    required: [kind]
-                    properties:
-                      kind: {const: RECEIPT}
-                  then: {required: [signer_first_name, signer_last_name]}
-                  else:
-                    not:
-                      anyOf: [{required: [signer_first_name]}, {required: [signer_last_name]}]
-                - if: {required: [loading_route_id]}
-                  then:
-                    required: [kind]
-                    properties:
-                      kind: {const: DOCUMENT}
       responses:
         '201': {description: Identificator și cale de upload privată, valabilă 600 de secunde}
         '400': {$ref: '#/components/responses/Problem'}
@@ -1871,17 +1815,6 @@ components:
                     source_value: {}
                     normalized_value: {}
                     transform: {enum: [DELIVERY_DATE, INTEGER, LOCAL_TIME, TRIM_TEXT]}
-    CrmCredentials:
-      type: object
-      description: Pentru Bitrix24 trimite webhook. Pentru amoCRM trimite fie codul cu toate datele integrării, fie tokenul de acces și datele de refresh când sunt disponibile.
-      properties:
-        webhook: {type: string, writeOnly: true}
-        authorization_code: {type: string, writeOnly: true}
-        access_token: {type: string, writeOnly: true}
-        refresh_token: {type: string, writeOnly: true}
-        client_id: {type: string}
-        client_secret: {type: string, writeOnly: true}
-        redirect_uri: {type: string, format: uri}
   requestBodies:
     FileImport:
       required: true
@@ -1896,7 +1829,6 @@ components:
               sheet: {type: integer, minimum: 0, default: 0}
               mapping: {type: string, description: Obiect JSON cu numele coloanelor}
               template_id: {type: string, format: uuid, description: Când este furnizat se folosesc configurația și maparea șablonului}
-              extension_origin: {type: string, maxLength: 250, description: Originea HTTP sau HTTPS citită de extensie. Identifică sursa de import în cadrul firmei.}
   responses:
     CrmCatalog:
       description: Nume și identificatori stabili din CRM în ordinea furnizorului
@@ -1958,26 +1890,6 @@ components:
                   limit: {type: integer, minimum: 1}
                   requested: {type: integer, minimum: 1}
                   reset_at: {type: string, format: date-time}
-                  retry_after: {type: integer, minimum: 1}
-    FileImportLimit:
-      description: Cota tehnică a firmei este depășită sau procesarea fișierelor este ocupată. Codul este TECHNICAL_LIMIT_REACHED ori FILE_IMPORT_BUSY.
-      headers:
-        Retry-After:
-          description: Secunde până la următoarea încercare
-          schema: {type: integer, minimum: 1}
-      content:
-        application/json:
-          schema:
-            type: object
-            required: [code, message, details, request_id]
-            properties:
-              code: {enum: [TECHNICAL_LIMIT_REACHED, FILE_IMPORT_BUSY]}
-              message: {type: string}
-              request_id: {type: string, format: uuid}
-              details:
-                type: object
-                required: [retry_after]
-                properties:
                   retry_after: {type: integer, minimum: 1}
     ImportRetention:
       description: Durata salvată, versiunea și numărul de importuri eligibile

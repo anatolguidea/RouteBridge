@@ -5,29 +5,25 @@ import {Badge,Dialog,Empty,Failure,formatNumber,Loading,SectionTitle} from './co
 import {label,useLanguage} from './i18n'
 import type {Accepted,Delivery,Fleet,Plan,PlanningInputs,PlanStopLabel,Profile,RouteReplacement} from './types'
 import type {MapItem} from './MapView'
-import {DraftOrder,type ManualRoute} from './DraftOrder'
+import {DraftOrder} from './DraftOrder'
 import {PlanReview} from './PlanReview'
 import {ROUTE_COLORS as COLORS} from './cartography'
 const MapView=lazy(()=>import('./MapView'))
-type PlanHistoryItem={id:string;state:string;published_at:string|null;created_at:string;outcome:string|null;replaces_route_id:string|null}
 
 function backlogConflict(error:unknown) {
   return error instanceof ApiError&&['NEW_DELIVERIES_IN_BACKLOG','PLAN_BACKLOG_CHANGED'].includes(error.code)
 }
 
-export function Planning({date,revision,profile,crmBlocked,replacement,onOpenDispatch,onPublished}:{date:string;revision:number;profile:Profile;
-  crmBlocked:boolean;replacement?:RouteReplacement;onOpenDispatch:()=>void;onPublished:()=>void}) {
+export function Planning({date,revision,profile,crmBlocked,replacement,onExitRevision,onPublished}:{date:string;revision:number;profile:Profile;
+  crmBlocked:boolean;replacement?:RouteReplacement;onExitRevision:()=>void;onPublished:()=>void}) {
   const {l,locale}=useLanguage()
   const query='?date='+date
   const routeQuery=replacement?'&replaces_route_id='+replacement.route_id:''
   const [local,setLocal]=useState(0)
   const inputs=useQuery<PlanningInputs>('/v1/planning-inputs'+query+routeQuery+
     (replacement?'&replaces_route_version='+replacement.route_version:''),revision+local)
-  const history=useQuery<{items:PlanHistoryItem[]}>('/v1/planning-jobs'+query+routeQuery,revision+local)
-  const [selection,setJob]=useState<string|null>()
-  const latestPlan=history.data?.items.find(item=>(replacement||!item.replaces_route_id)&&
-    (item.state==='QUEUED'||item.state==='RUNNING'||item.state==='DONE'&&['FEASIBLE','FEASIBLE_TIME_LIMIT'].includes(item.outcome||'')))
-  const chosenJob=selection===undefined?latestPlan?.id:selection
+  const history=useQuery<{items:{id:string;state:string;published_at:string|null;created_at:string;outcome:string|null}[]}>('/v1/planning-jobs'+query+routeQuery,revision+local)
+  const [chosenJob,setJob]=useState<string|null>(null)
   const [chosenDepot,setDepot]=useState('')
   const [budget,setBudget]=useState(30)
   const [locks,setLocks]=useState<Record<string,string>>({})
@@ -39,8 +35,7 @@ export function Planning({date,revision,profile,crmBlocked,replacement,onOpenDis
   const [poll,setPoll]=useState(0)
   const [startKey,setStartKey]=useState(()=>crypto.randomUUID())
   const [timeKey,setTimeKey]=useState(()=>crypto.randomUUID())
-  const [editing,setEditing]=useState<'manual'|'edit'|null>(null)
-  const [mapMode,setMapMode]=useState<'pins'|'routes'|'both'>('both')
+  const [editing,setEditing]=useState(false)
   const [publishKey,setPublishKey]=useState(()=>crypto.randomUUID())
   const depots=inputs.data?.depots||[]
   const depot=depots.find(d=>d.id===chosenDepot)?.id||depots[0]?.id||''
@@ -61,22 +56,15 @@ export function Planning({date,revision,profile,crmBlocked,replacement,onOpenDis
   useEffect(()=>{
     if(chosenJob&&terminal)setLocal(n=>n+1)
   },[chosenJob,terminal])
-  function showPlan(id:string|null) {
-    setJob(id);setPoll(n=>n+1);setError(undefined);setApprovedBacklog(null);setOptional(false);setUnloaded(false)
-    setPublishKey(crypto.randomUUID());setMapMode('both')
-  }
-  async function createProposal(key:string,manual?:ManualRoute[]) {
-    if(!depot)return
-    setError(undefined)
-    const result=await post<Accepted>('/v1/planning-jobs',{date,depot_id:depot,
-      ...(manual?{manual_routes:manual}:{search_budget_seconds:budget,locks}),
-      ...(replacement&&{replacement:{route_id:replacement.route_id,route_version:replacement.route_version}})},key)
-    showPlan(result.job_id);setLocal(n=>n+1);setStartKey(crypto.randomUUID())
-  }
   const start=async()=>{
+    if(!depot)return
     setBusy(true);setError(undefined)
-    try {await createProposal(startKey)}
-    catch(e){setError(e);setLocal(n=>n+1)}finally{setBusy(false)}
+    try {
+      const result=await post<Accepted>('/v1/planning-jobs',{date,depot_id:depot,search_budget_seconds:budget,locks,
+        ...(replacement&&{replacement:{route_id:replacement.route_id,route_version:replacement.route_version}})},startKey)
+      setJob(result.job_id);setLocal(n=>n+1);setStartKey(crypto.randomUUID())
+      setPublishKey(crypto.randomUUID());setApprovedBacklog(null);setOptional(false);setUnloaded(false)
+    }catch(e){setError(e);setLocal(n=>n+1)}finally{setBusy(false)}
   }
   async function publish() {
     if(!chosenJob)return
@@ -85,7 +73,6 @@ export function Planning({date,revision,profile,crmBlocked,replacement,onOpenDis
       await post('/v1/plans/'+chosenJob+'/publish',{approve_optional_omissions:optional,draft_revision:job.data?.draft_revision,
         ...(leaveNew&&{leave_new_in_backlog:true,backlog_hash:approvedBacklog}),
         ...(job.data?.snapshot.replacement&&{confirm_unloaded:unloaded})},publishKey)
-      setPoll(n=>n+1)
       onPublished()
     }catch(e){
       if(backlogConflict(e))setApprovedBacklog(null)
@@ -131,8 +118,7 @@ export function Planning({date,revision,profile,crmBlocked,replacement,onOpenDis
     const frozenDepot=current.snapshot.depot
     if(frozenDepot)stops.push({...frozenDepot,kind:'depot',
       label:current.snapshot.review?.depot_name||inputs.data?.depots.find(item=>item.id===frozenDepot.id)?.name||frozenDepot.id})
-    if(mapMode==='routes'&&current.result.routes.length)return stops
-    if(mapMode==='pins'||!current.result.routes.length) {
+    if(!current.result.routes.length) {
       current.snapshot.stops.forEach(item=>stops.push({...item,label:known.get(item.id)?.raw_text||known.get(item.id)?.external_id||item.id}))
       return stops
     }
@@ -141,13 +127,10 @@ export function Planning({date,revision,profile,crmBlocked,replacement,onOpenDis
       const point=byId.get(visit.id)
       if(point)stops.push({...point,label:known.get(visit.id)?.raw_text||known.get(visit.id)?.external_id||visit.id,
         color:COLORS[i%COLORS.length],number:index+1})
-      byId.delete(visit.id)
     }))
-    byId.forEach(item=>stops.push({...item,label:known.get(item.id)?.raw_text||known.get(item.id)?.external_id||item.id}))
     return stops
-  },[job.data,inputs.data,known,depot,mapMode])
-  const lines=useMemo(()=>mapMode==='pins'?[]:job.data?.result?.routes.filter(r=>r.geometry)
-    .map((r,i)=>({geometry:r.geometry,color:COLORS[i%COLORS.length]}))||[],[job.data,mapMode])
+  },[job.data,inputs.data,known,depot])
+  const lines=useMemo(()=>job.data?.result?.routes.filter(r=>r.geometry).map((r,i)=>({geometry:r.geometry,color:COLORS[i%COLORS.length]}))||[],[job.data])
   const result=job.data?.result
   const routingLabel=result?.matrix_version==='demo-graph-1'?l('Traseu schematic','Схематический маршрут'):
     result?.matrix_version?l('Rețea rutieră OSRM','Дорожная сеть OSRM'):undefined
@@ -183,7 +166,7 @@ export function Planning({date,revision,profile,crmBlocked,replacement,onOpenDis
         <SectionTitle title={replacement?l('Revizia rutei','Новая версия маршрута'):l('Setări de planificare','Параметры планирования')}
           subtitle={replacement?'v'+replacement.route_version:undefined}/>
         <div className="panel-pad stack compact-stack">
-          {replacement&&<button className="text-button" onClick={onOpenDispatch}>
+          {replacement&&<button className="text-button" onClick={onExitRevision}>
             {l('Înapoi în Execuție','Вернуться к исполнению')}
           </button>}
           {inputs.data&&<div className="planning-timer">
@@ -227,9 +210,6 @@ export function Planning({date,revision,profile,crmBlocked,replacement,onOpenDis
           <button className="button primary" onClick={()=>void start()}
             disabled={busy||running||!depot||!stopCount||!shiftCount||!!limitCode||blockers||!!unavailableLocks.length}>
             <RouteIcon size={18}/>{l('Calculează planul','Рассчитать план')}</button>
-          <button className="button secondary" type="button" onClick={()=>setEditing('manual')}
-            disabled={busy||running||!depot||!stopCount||!shiftCount||!!limitCode||blockers}>
-            {l('Formează rutele manual','Составить маршруты вручную')}</button>
           <div role="status" aria-live="polite" aria-atomic="true" hidden={!progress}>
             {progress&&<div className={'notice planning-progress'+(state==='FAILED'?' error':failure?' warn':'')}>
               <Clock3 size={18} aria-hidden="true"/><div><strong>{progress}</strong>
@@ -249,7 +229,7 @@ export function Planning({date,revision,profile,crmBlocked,replacement,onOpenDis
             onChange={e=>{setOptional(e.target.checked);setPublishKey(crypto.randomUUID())}}/>
             {l('Aprob omiterea opririlor opționale','Разрешить пропуск необязательных остановок')}</label>}
           {feasible&&state==='DONE'&&!job.data?.published_at&&<button className="button secondary" disabled={stale}
-            onClick={()=>setEditing('edit')}>{l('Editează opririle','Изменить остановки')}</button>}
+            onClick={()=>setEditing(true)}>{l('Editează opririle','Изменить остановки')}</button>}
           {preparedReplacement&&feasible&&state==='DONE'&&!job.data?.published_at&&<label className="check">
             <input type="checkbox" checked={unloaded} onChange={e=>{setUnloaded(e.target.checked);setPublishKey(crypto.randomUUID())}}/>
             {l('Confirm că marfa rutei vechi a rămas neîncărcată.','Подтверждаю, что груз прежнего маршрута ещё не загружен.')}
@@ -258,8 +238,7 @@ export function Planning({date,revision,profile,crmBlocked,replacement,onOpenDis
             disabled={busy||job.loading||!!job.error||crmBlocked||stale||!!preparedReplacement&&!unloaded||
               !!changes?.new_deliveries.length&&!leaveNew||!!result?.unassigned.length&&!optional}>
             <Check size={18}/>{preparedReplacement?l('Publică revizia','Опубликовать новую версию'):l('Publică planul','Опубликовать план')}</button>}
-          {job.data?.published_at&&<div className="notice good"><span>{l('Plan publicat.','План опубликован.')}</span>
-            <button className="text-button" type="button" onClick={onOpenDispatch}>{l('Deschide execuția','Открыть исполнение')}</button></div>}
+          {job.data?.published_at&&<p className="notice good">{l('Plan publicat.','План опубликован.')}</p>}
           {stale&&<p className="notice warn">{label(changes?.routing_changed?'PLAN_ROUTING_CHANGED':changes?.route_changed?'ROUTE_REVISION_CHANGED':
             changes?.settings_changed?'PLAN_SETTINGS_CHANGED':'PLAN_STALE',l)}</p>}
         </div>
@@ -268,20 +247,10 @@ export function Planning({date,revision,profile,crmBlocked,replacement,onOpenDis
         subtitle={result?[label(result.status,l),routingLabel].filter(Boolean).join(' · '):
           l('Opririle pregătite pentru repartizare','Остановки, готовые к назначению')}>
           {!!state&& <Badge value={state}/>}</SectionTitle>
-        {!!result?.routes.length&&<div className="planning-map-modes" role="group" aria-label={l('Afișare pe hartă','Отображение на карте')}>
-          {(['pins','routes','both'] as const).map(mode=><button key={mode} type="button" className="button secondary"
-            aria-pressed={mapMode===mode} onClick={()=>setMapMode(mode)}>{mode==='pins'?l('Pinuri','Точки'):
-              mode==='routes'?l('Rute','Маршруты'):l('Pinuri și rute','Точки и маршруты')}</button>)}
-        </div>}
         <Suspense fallback={<Loading/>}><MapView items={points} lines={lines} demo={profile.demo}/></Suspense>
         <div className="map-footer"><span><i className="map-dot depot-dot"/>{l('Depozit','Склад')}</span>
-          {(!result?.routes.length||mapMode!=='routes')&&<span><i className="map-dot"/>{l('Oprire','Остановка')}</span>}
-          {result&&(result.solver_version==='manual-1'?<span>{l('Plan manual','Ручной план')}</span>:
-            <span><Clock3 size={15}/>{l('Solver','Решатель')} {formatNumber(result.solver_ms/1000,locale,1)} s</span>)}
-          {chosenJob?<button className="text-button" type="button" onClick={()=>showPlan(null)} disabled={busy||running}>
-            {l('Opriri de planificat','Остановки для планирования')}</button>:latestPlan&&
-            <button className="text-button" type="button" onClick={()=>showPlan(latestPlan.id)} disabled={busy}>
-              {l('Arată ultimul plan','Показать последний план')}</button>}</div>
+          <span><i className="map-dot"/>{l('Oprire','Остановка')}</span>
+          {result&&<span><Clock3 size={15}/>{l('Solver','Решатель')} {formatNumber(result.solver_ms/1000,locale,1)} s</span>}</div>
       </section>
     </div>
     {job.data&&<PlanReview plan={job.data} names={shiftNames} labels={known} timezone={profile.timezone}/>}
@@ -291,24 +260,13 @@ export function Planning({date,revision,profile,crmBlocked,replacement,onOpenDis
         const published=current?.published_at||item.published_at
         const status=published?'published':current?.result?.status||item.outcome||current?.state||item.state
         return <li key={item.id}><button className="text-button"
-          onClick={()=>showPlan(item.id)}>
+          onClick={()=>{setJob(item.id);setPoll(n=>n+1);setError(undefined);setApprovedBacklog(null);setOptional(false);setUnloaded(false);setPublishKey(crypto.randomUUID())}}>
           <CalendarClock size={17}/>{displayTime(item.created_at,locale,profile.timezone)}<ChevronRight size={16}/></button><Badge value={status}/></li>
       })}</ul>
         :history.loading?<Loading/>:<Empty>{l('Niciun calcul pentru ziua aleasă.','На этот день расчётов нет.')}</Empty>}
     </section>
-    {editing==='manual'&&<DraftOrder shifts={shifts.map(shift=>({id:shift.id,name:shift.vehicle_name+' · '+shift.driver_name}))}
-      stops={ready.map(stop=>({...stop,required:!inputs.data?.allow_optional_omissions||stop.required}))} onClose={()=>setEditing(null)}
-      onSubmit={async(routes,key)=>{await createProposal(key,routes);setEditing(null)}}/>}
-    {editing==='edit'&&job.data&&<DraftOrder shifts={job.data.snapshot.vehicles.map(shift=>({id:shift.id,name:shiftNames.get(shift.id)||shift.id}))}
-      stops={job.data.snapshot.stops.map(stop=>({id:stop.id,required:stop.required,external_id:known.get(stop.id)?.external_id||stop.id,
-        raw_text:known.get(stop.id)?.raw_text}))}
-      initial={job.data.result?.routes.map(route=>({vehicle:route.vehicle,stop_ids:route.stops.map(stop=>stop.id)}))}
-      onClose={()=>setEditing(null)} onSubmit={async routes=>{
-        const plan=job.data
-        if(!plan)return
-        await api('/v1/plans/'+plan.id+'/draft',{method:'PUT',headers:{'If-Match':String(plan.draft_revision),'Content-Type':'application/json'},
-          body:JSON.stringify({routes})})
-        setEditing(null);setPublishKey(crypto.randomUUID());setPoll(n=>n+1)
-      }}/>}
+    {editing&&job.data&&<DraftOrder plan={job.data} names={shiftNames} deliveries={known} onClose={()=>setEditing(false)} onSave={()=>{
+      setEditing(false);setPublishKey(crypto.randomUUID());setPoll(n=>n+1)
+    }}/>}
   </div>
 }

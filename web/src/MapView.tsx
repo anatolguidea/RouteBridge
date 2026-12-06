@@ -8,7 +8,6 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 
 export type MapItem={id:string;lat:number;lon:number;label:string;kind?:'depot'|'stop';color?:string;number?:number}
 type Line={geometry:GeoLine;color:string}
-const noLines:Line[]=[]
 const customStyle=import.meta.env.VITE_MAP_STYLE_URL
 const optionalBase:StyleSpecification={
   version:8,
@@ -31,31 +30,30 @@ function lineData(lines:Line[]) {
     type:'Feature' as const,geometry:line.geometry,properties:{color:line.color}
   }))}
 }
-function fitItems(instance:maplibregl.Map,items:MapItem[],lines:Line[],compact:boolean) {
+function fitItems(instance:maplibregl.Map,items:MapItem[],compact:boolean) {
+  if (!items.length) return
   const bounds=new maplibregl.LngLatBounds()
   items.forEach(item=>bounds.extend([item.lon,item.lat]))
-  lines.forEach(line=>line.geometry.coordinates.forEach(point=>bounds.extend(point)))
-  if(bounds.isEmpty())return
   instance.fitBounds(bounds,{padding:compact?42:55,maxZoom:15,duration:0})
 }
-export default function MapView({items,lines=noLines,onPick,compact=false,demo=false,offline=false}:
-  {items:MapItem[];lines?:Line[];onPick?:(lat:number,lon:number)=>void;compact?:boolean;demo?:boolean;offline?:boolean}) {
+export default function MapView({items,lines=[],onPick,compact=false,demo=false}:
+  {items:MapItem[];lines?:Line[];onPick?:(lat:number,lon:number)=>void;compact?:boolean;demo?:boolean}) {
   const {l,lang}=useLanguage()
   const host=useRef<HTMLDivElement>(null)
   const map=useRef<maplibregl.Map|null>(null)
   const markers=useRef<maplibregl.Marker[]>([])
   const picked=useRef(onPick)
-  const framing=useRef({items,lines,compact})
+  const framing=useRef({items,compact})
   const [loaded,setLoaded]=useState(false)
   const [failed,setFailed]=useState(false)
   useEffect(()=>{picked.current=onPick},[onPick])
-  useEffect(()=>{framing.current={items,lines,compact}},[items,lines,compact])
+  useEffect(()=>{framing.current={items,compact}},[items,compact])
   useEffect(()=>{
     if (!host.current) return
     setLoaded(false);setFailed(false)
     let instance:maplibregl.Map
     try {
-      instance=new maplibregl.Map({container:host.current,style:offline?empty:customStyle|| (demo?optionalBase:empty),
+      instance=new maplibregl.Map({container:host.current,style:customStyle|| (demo?optionalBase:empty),
         center:[28.854,47.028],zoom:11.45,maxZoom:19,attributionControl:false,locale:{
           'NavigationControl.ZoomIn':l('Mărește harta','Увеличить масштаб'),
           'NavigationControl.ZoomOut':l('Micșorează harta','Уменьшить масштаб'),
@@ -68,7 +66,7 @@ export default function MapView({items,lines=noLines,onPick,compact=false,demo=f
     instance.addControl(new maplibregl.AttributionControl({compact:true}),'bottom-right')
     instance.on('click',e=>picked.current?.(Number(e.lngLat.lat.toFixed(6)),Number(e.lngLat.lng.toFixed(6))))
     instance.on('load',()=>{
-      instance.addSource('routebridge-lines',{type:'geojson',data:lineData(framing.current.lines)})
+      instance.addSource('routebridge-lines',{type:'geojson',data:lineData([])})
       instance.addLayer({id:'routebridge-halo',type:'line',source:'routebridge-lines',layout:{'line-join':'round','line-cap':'round'},
         paint:{'line-color':'#ffffff','line-width':8,'line-opacity':0.9}})
       instance.addLayer({id:'routebridge-line',type:'line',source:'routebridge-lines',layout:{'line-join':'round','line-cap':'round'},
@@ -76,7 +74,7 @@ export default function MapView({items,lines=noLines,onPick,compact=false,demo=f
       setLoaded(true)
     })
     const placeLabels: maplibregl.Marker[]=[]
-    if(demo&&!customStyle&&!offline)for(const [name,lon,lat] of [
+    if(demo&&!customStyle)for(const [name,lon,lat] of [
       ['Buiucani',28.8004,47.0390],['Rîșcani',28.8686,47.0592],['Ciocana',28.9049,47.0420],
       ['Centru',28.8411,47.0200],['Botanica',28.8776,47.0029],
     ] as const){
@@ -92,16 +90,16 @@ export default function MapView({items,lines=noLines,onPick,compact=false,demo=f
       const nextWidth=entry.target.clientWidth
       instance.resize()
       if(width!==nextWidth&&markers.current.length){
-        fitItems(instance,framing.current.items,framing.current.lines,framing.current.compact)
+        fitItems(instance,framing.current.items,framing.current.compact)
       }
       width=nextWidth
     })
     observer.observe(host.current)
     return ()=>{observer.disconnect();placeLabels.forEach(marker=>marker.remove());markers.current.forEach(m=>m.remove());markers.current=[];map.current=null;instance.remove()}
-  },[demo,lang,offline])
+  },[demo,lang])
   const center=()=>{
     const instance=map.current
-    if(instance)fitItems(instance,items,lines,compact)
+    if(instance)fitItems(instance,items,compact)
   }
   useEffect(()=>{
     const instance=map.current
@@ -123,7 +121,7 @@ export default function MapView({items,lines=noLines,onPick,compact=false,demo=f
     center()
     // Coordinates are updated together with markers.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[items,lines,loaded,compact])
+  },[items,loaded,compact])
   useEffect(()=>{
     const source=loaded?map.current?.getSource<GeoJSONSource>('routebridge-lines'):null
     source?.setData(lineData(lines))
@@ -132,7 +130,6 @@ export default function MapView({items,lines=noLines,onPick,compact=false,demo=f
     <div className="map-canvas" ref={host} aria-label={l('Harta livrărilor','Карта доставок')}/>
     {failed&&<div className="map-fallback"><MapPin size={23}/>{l('Harta nu este disponibilă. Folosește lista de opriri.','Карта недоступна. Используйте список остановок.')}</div>}
     {loaded&&items.length>0&&<button className="map-center icon-button" title={l('Încadrează opririle','Показать остановки')} onClick={center}><LocateFixed size={18}/></button>}
-    {(offline||!customStyle)&&<span className="map-note">{offline?l('Traseu descărcat','Загруженный маршрут'):
-      demo?l('Chișinău · hartă locală','Кишинёв · локальная карта'):l('Coordonate · fără hartă de fundal','Координаты · без подложки')}</span>}
+    {!customStyle&&<span className="map-note">{demo?l('Chișinău · hartă locală','Кишинёв · локальная карта'):l('Coordonate · fără hartă de fundal','Координаты · без подложки')}</span>}
   </div>
 }

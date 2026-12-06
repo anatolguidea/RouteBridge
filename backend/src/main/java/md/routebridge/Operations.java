@@ -32,8 +32,6 @@ final class Operations {
         @RequestParam String date,@RequestParam(required=false) String cursor,@RequestParam(required=false) String status,
         @RequestParam(name="execution_state",required=false) String execution,
         @RequestParam(name="source_id",required=false) UUID source,
-        @RequestParam(required=false) String size,
-        @RequestParam(name="size_threshold_grams",defaultValue="30000") long sizeThreshold,
         @RequestParam(defaultValue="100") int limit) {
         var a=operator(p,req);
         LocalDate day=Problem.date(date);
@@ -41,8 +39,6 @@ final class Operations {
         if (limit<1 || limit>200) throw Problem.bad("INVALID_PAGE_SIZE");
         if (status!=null && !Set.of("ready","blocked","cancelled","excluded").contains(status)) throw Problem.bad("INVALID_FILTER");
         if (execution!=null && !Set.of("pending","in_progress","delivered","failed","rescheduled").contains(execution))
-            throw Problem.bad("INVALID_FILTER");
-        if (size!=null && !Set.of("small","large","unknown").contains(size) || sizeThreshold<1 || sizeThreshold>10_000_000)
             throw Problem.bad("INVALID_FILTER");
         var rows=db.rows("""
             select d.id,d.version,o.external_id,d.delivery_key,d.delivery_date,d.source_primary_id,
@@ -57,10 +53,8 @@ final class Operations {
             where d.tenant_id=? and d.delivery_date=? and d.id>? and (cast(? as text) is null or
               (case when d.source_primary_id is null then d.eligibility_state else 'excluded' end)=?)
               and (cast(? as text) is null or d.execution_state=?) and (cast(? as uuid) is null or c.id=?)
-              and case cast(? as text) when 'small' then d.weight_grams<=? when 'large' then d.weight_grams>?
-                    when 'unknown' then d.weight_grams is null else true end
             order by d.id limit ?
-            """,a.tenant(),day,after,status,status,execution,execution,source,source,size,sizeThreshold,sizeThreshold,limit+1);
+            """,a.tenant(),day,after,status,status,execution,execution,source,source,limit+1);
         boolean more=rows.size()>limit;
         var visible=rows.subList(0,Math.min(limit,rows.size()));
         visible.forEach(row->{row.put("issues",db.read(row.get("issues")));row.put("components",db.read(row.get("components")));});

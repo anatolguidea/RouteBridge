@@ -68,18 +68,6 @@ final class DeliveryHistory {
               from stops s join route_versions r on (r.tenant_id,r.id)=(s.tenant_id,s.route_id)
                 join vehicles v on (v.tenant_id,v.id)=(r.tenant_id,r.vehicle_id)
               union all
-              select s.id,'DELIVERY_LOADED',r.loaded_at,null,u.name,jsonb_build_object('vehicle',v.name,'version',r.version)
-              from stops s join route_versions r on (r.tenant_id,r.id)=(s.tenant_id,s.route_id)
-                join drivers d on (d.tenant_id,d.id)=(r.tenant_id,r.driver_id)
-                join users u on u.id=d.user_id
-                join vehicles v on (v.tenant_id,v.id)=(r.tenant_id,r.vehicle_id)
-              where r.loaded_at is not null
-              union all
-              select e.event_id,'DELIVERY_SERVICE_STARTED',e.received_at,x.started_at,u.name,'{}'::jsonb
-              from stops s join route_stop_service_starts x on (x.tenant_id,x.stop_id)=(s.tenant_id,s.id)
-                join execution_events e on (e.tenant_id,e.event_id)=(x.tenant_id,x.event_id)
-                join users u on u.id=e.user_id
-              union all
               select l.id,l.action,l.created_at,null,u.name,jsonb_build_object('reason',l.details->>'reason')
               from stops s join audit_log l on l.tenant_id=s.tenant_id and l.target_id=s.id and l.action='STOP_RETURNED'
                 left join users u on u.id=l.actor_id

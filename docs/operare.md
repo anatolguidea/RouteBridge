@@ -4,31 +4,13 @@
 
 Aplicația web și PWA rulează în același domeniu cu API-ul. Serverul verifică rolul și apartenența la firmă, iar DB folosește chei străine compuse cu `tenant_id`. Workerul de optimizare primește intervale, cantități, costuri și matrice. Secretele de CRM rămân în aplicația server.
 
-## Staging și producție
-
-`RouteBridge release images` construiește imaginile API, solver și web pentru Linux amd64 dintr-un commit `main` cu CI verde. Introdu URL-ul HTTPS al stilului MapLibre și preia referințele `RB_API_IMAGE`, `RB_OPTIMIZER_IMAGE`, `RB_WEB_IMAGE` cu digest din artefactul rulării. Testează aceste imagini în staging și folosește aceleași referințe la promovare. [Workflow de release](../.github/workflows/release.yml)
-
-Pregătește câte un fișier de configurare protejat pentru staging și producție cu variabilele din `compose.release.yml`. Folosește o bază PostgreSQL/PostGIS și un rol de runtime distincte per mediu. Configurează SSL și verificarea certificatului PostgreSQL în URL-ul JDBC conform furnizorului. Administratorul bazei instalează PostGIS și acordă rolului de runtime acces la schemă și la tabelele create de rolul de migrare. Containerul de migrare se încheie înainte de pornirea API-ului. Rolul de runtime rămâne activ în API. [Configurarea de release](../compose.release.yml) · [Modelul de granturi](../infra/init-db.sh)
-
-Folosește domenii HTTPS și porturi loopback distincte. Proxy-ul TLS direcționează traficul web și `/callbacks/` către `127.0.0.1:RB_PORT`. El setează `X-Real-IP` din adresa clientului verificată la intrare. Configurează `RB_INGRESS_PROXY_IP` cu adresa exactă a acestui proxy, așa cum o vede containerul web. Browserul nu furnizează valoarea de încredere. Proxy-ul aplicației rescrie `X-Forwarded-For` pentru API, iar limita de autentificări folosește adresa astfel validată. Exclude calea de callback și parametrii sensibili din jurnalele proxy-ului. [Modulul Nginx pentru adresele clienților](https://nginx.org/en/docs/http/ngx_http_realip_module.html)
-
-Configurează URL-urile private pentru OSRM și geocoder, versiunea grafului, domeniile CRM autorizate, secrete distincte pentru MFA și CRM și colectorul Prometheus pe rețeaua internă. Configurația de release dezactivează accesul conturilor și firmelor demo, inclusiv dintr-o bază existentă, cere cookie Secure și activează MFA administrativ.
-
-```sh
-docker compose --env-file /cale/privata/routebridge-staging.env -f compose.release.yml -p routebridge-staging config --quiet
-docker compose --env-file /cale/privata/routebridge-staging.env -f compose.release.yml -p routebridge-staging pull
-docker compose --env-file /cale/privata/routebridge-staging.env -f compose.release.yml -p routebridge-staging up -d --wait
-```
-
-Verifică `/actuator/health` prin domeniul public, apoi autentificarea, MFA, importul și o rută de test. Confirmă alerta de probă. Dacă ai folosit variabilele `RB_BOOTSTRAP_*` la prima instalare, șterge-le din configurația protejată după înrolarea proprietarului și recreează containerul API. Execuția depinde de păstrarea volumului privat `proofs`. Include volumul și cheile în exercițiul de restaurare. Păstrează digesturile versiunii precedente și testează compatibilitatea cu migrația înainte de a reveni la ele. [Procedura de recuperare](#copii-și-restaurare)
-
 Planurile folosesc o zi și un depozit, cu întoarcere la depozit. Un curier și un vehicul pot avea câte o tură activă pe zi. Greutățile sunt în grame, volumele în centimetri cubi, distanțele în metri și duratele în secunde. Costul estimat este exprimat ca sumă în unități minore înmulțite cu 3.000. Plata încasată ține de registrul operațional, cu sume întregi în unități minore.
 
 Coada persistă tipul, tentativa, disponibilitatea, lease-ul și generația revendicării. CRM și optimizarea au lucrători separați de tratarea cererilor. Pentru diagnostic, urmărește stările din Sincronizare și Planificare, identificatorii joburilor și `/actuator/health`. Configurația locală dezactivează jurnalizarea URL-urilor care pot conține secrete de callback.
 
 ## Verificări de securitate la livrare
 
-Jobul `security` din GitHub Actions rulează la fiecare actualizare și cerere de integrare. Rulează aceleași verificări local pe Linux sau Windows x86-64 ori pe macOS Apple Silicon, cu Git, Java 21, Maven și Python 3.13 cu pip.
+Jobul `security` din GitHub Actions rulează la fiecare actualizare și cerere de integrare. Rulează aceleași verificări local pe Linux sau Windows x86-64, cu Git, Java 21, Maven și Python 3.13 cu pip.
 
 ```sh
 python infra/security-check.py secrets
@@ -36,8 +18,6 @@ python infra/security-check.py dependencies
 ```
 
 Verificarea de secrete rulează local pe fișierele incluse în depozit și pe istoricul Git disponibil. Valorile detectate sunt mascate. Verificarea dependențelor folosește inventarul Maven, versiunile din `web/package-lock.json` și pachetele rezolvate separat pentru optimizator și teste. OSV primește numai metadate despre numele și versiunile pachetelor. Scriptul verifică SHA-256 pentru executabilele descărcate și returnează o eroare dacă detectează o problemă sau dacă o probă eșuează. [Gitleaks](https://github.com/gitleaks/gitleaks) · [OSV Scanner](https://google.github.io/osv-scanner/)
-
-Buildul imaginilor API, web și solver aplică actualizările disponibile ale distribuției peste o imagine de bază fixată prin digest. CI scanează imaginile construite cu OSV și publică raportul în jurnal. Verifică alertele rămase și disponibilitatea remedierilor înainte de promovarea digesturilor testate. Poți scana și imagini locale cu `python infra/security-check.py images --image routebridge-api --image routebridge-optimizer --image routebridge-web` dintr-un mediu cu Docker. [Scanarea imaginilor cu OSV](https://google.github.io/osv-scanner/usage/scan-image)
 
 ## Sincronizare și alerte
 
@@ -62,7 +42,7 @@ Configurează calea de callback pe domeniul HTTPS al instalației. Pentru Bitrix
 
 Callbackul primește `202` după salvarea semnalului. Inbox-ul păstrează amprenta și identificatorii relevanți. Workerul recitește comenzile indicate, iar schimbările de contact și loturile care depășesc pragul de citire punctuală pornesc o scanare completă. Evenimentele sosite în timpul scanării rămân disponibile pentru următorul job. Dacă sursa încă așteaptă o mapare, semnalele rămân în inbox până la prima sincronizare. Citirile punctuale păstrează separat momentul ultimei scanări complete. Semnalele finalizate expiră după șapte zile.
 
-Sincronizarea salvează fiecare pagină și cursorul ei în aceeași tranzacție. La reluare începe de la următoarea pagină neconfirmată. După a doua scanare, comenzile încă active în RouteBridge și absente din acea scanare sunt recitite individual. O comandă inaccesibilă este semnalată pentru verificare. Pentru amoCRM, poți introduce tokenurile existente sau alege **Cod din integrarea amoCRM** și furniza codul, Client ID, Client secret și Redirect URI înregistrat exact în integrare. Backendul schimbă codul pe perechea de tokenuri, verifică identitatea contului și stochează perechea criptat. La reautorizare verifică același cont. Rotația persistă perechea într-o tranzacție proprie înainte de reluarea cererii. [Documentația amoCRM OAuth](https://www.amocrm.ru/developers/content/oauth/step-by-step)
+Sincronizarea salvează fiecare pagină și cursorul ei în aceeași tranzacție. La reluare începe de la următoarea pagină neconfirmată. După a doua scanare, comenzile încă active în RouteBridge și absente din acea scanare sunt recitite individual. O comandă inaccesibilă este semnalată pentru verificare. Pentru amoCRM, furnizează la reautorizare un token de acces valabil al aceluiași cont. Rotația salvează perechea de tokenuri într-o tranzacție proprie, înainte de a relua cererea. [Documentația amoCRM OAuth](https://www.amocrm.ru/developers/content/oauth/step-by-step)
 
 Toți workerii instalației folosesc același buget PostgreSQL. Pentru Bitrix24, RouteBridge lasă 750 ms între cererile către același domeniu și suspendă separat metoda unui webhook când furnizorul raportează cel puțin 360 de secunde cumulate. Pentru amoCRM, intervalul minim este de 34 ms pe cont și de 200 ms pe integrație. Credențialele fără `Client ID` folosesc un buget comun cu interval de o secundă. Configurează domeniul canonic al portalului pe fiecare conexiune. [Limitele Bitrix24](https://apidocs.bitrix24.com/limits.html) · [Limitele amoCRM](https://www.amocrm.ru/developers/content/api/recommendations)
 
@@ -97,14 +77,6 @@ Pentru o alertă de coadă, identifică mai întâi tipul de job și verifică u
 ## Progresul și anularea planificării
 
 În **Planificare**, starea calculului se actualizează pe măsură ce workerul pregătește datele, calculează distanțele și timpii, repartizează opririle și verifică rezultatul. Afișajul distinge așteptarea inițială de o reîncercare și prezintă cauza disponibilă dacă execuția eșuează. Calculele încheiate înainte de V21 apar în istoric fără etapă.
-
-Înainte de calcul, harta arată depozitul și pinurile eligibile. După calcul poți alege **Pinuri**, **Rute** sau **Pinuri și rute**. În vederea combinată, opririle repartizate au numărul din rută, iar cele rămase în plan apar ca pinuri simple.
-
-După publicare, planul rămâne pe ecran. **Deschide execuția** trece la monitorizarea livrărilor. Când revii în **Planificare**, se deschide ultimul plan disponibil pentru ziua aleasă. **Opriri de planificat** revine la pinurile eligibile pentru un calcul nou.
-
-Cu **Formează rutele manual**, repartizează opririle pe ture și ordonează-le. Serverul calculează timpii pe rețeaua rutieră, verifică ferestrele, pauzele, capacitățile și celelalte constrângeri și păstrează ordinea aleasă. Propunerea rezultată folosește aceeași verificare înainte de publicare ca planul automat.
-
-Calculul automat ține cont de costurile fixe, de distanță și de timp încă de la repartizare. Pentru ordinea propusă, aplicația păstrează o plecare mai târzie când respectă ferestrele și reduce costul estimat fără a amâna întoarcerea. Verifică valorile per vehicul în **Flotă și ture** pentru ca estimarea să reflecte costurile firmei.
 
 ### Timpul de planificare
 
@@ -174,9 +146,9 @@ Pentru o rută istorică închisă cu o livrare încă alocată, dispecerul poat
 
 ## Filtre, istoric și corectarea pinurilor
 
-În **Livrări**, filtrele sunt salvate în browser pentru perechea cont–firmă. **Mărime după greutate** arată livrările mici până la prag inclusiv, livrările mari peste prag și livrările fără greutate în opțiunea proprie. Pragul inițial este 30 kg și poate fi modificat. Filtrul se aplică înainte de paginare. **Resetează filtrele** revine la selecția completă. Textul căutării rămâne temporar și se aplică livrărilor de pe pagina curentă.
+În **Livrări**, filtrele de eligibilitate, execuție și sursă sunt salvate în browser pentru perechea cont–firmă. **Resetează filtrele** revine la selecția completă. Textul căutării rămâne temporar și se aplică livrărilor de pe pagina curentă.
 
-**Istoric** arată evenimentele înregistrate pentru livrare, în ordinea recepției. **În mașină la curier** apare din confirmarea încărcării rutei, iar **În proces de livrare** apare când curierul alege **Începe serviciul**. Dialogul păstrează și ora raportată de curier atunci când evenimentul o înregistrează. Importurile și modificările din sursă sunt înregistrate în cronologie începând cu V23. Pentru livrările istorice, cronologia folosește evenimentele operaționale deja disponibile și revizia curentă a sursei.
+**Istoric** arată evenimentele înregistrate pentru livrare, în ordinea recepției. Pentru tentative, dialogul păstrează și ora raportată de curier. Importurile și modificările din sursă sunt înregistrate în cronologie începând cu V23. Pentru livrările istorice, cronologia folosește evenimentele operaționale deja disponibile și revizia curentă a sursei.
 
 Pentru mai multe adrese, alege **Corectează pinuri în lot** și deschide **Pregătește pinul** pentru fiecare livrare. Alege sau corectează pinul pe hartă, apoi adaugă-l în lot. **Verifică lotul** arată adresele și coordonatele înainte de salvare. Confirmarea aplică până la 20 de pinuri într-o singură tranzacție. Dacă o livrare s-a schimbat, verifică din nou rândul evidențiat sau elimină-l din lot înainte de o nouă confirmare.
 
@@ -196,11 +168,7 @@ La următorul import, selectează șablonul firmei și previzualizează fișieru
 
 ## Itinerarul de rezervă pentru curier
 
-Harta apare direct în **Ruta mea**, pentru fiecare rută atribuită. Când telefonul pierde conexiunea, harta afișează traseul și opririle din copia descărcată.
-
 În ecranul **Ruta mea**, **Waze** și **Google Maps** deschid coordonatele opririi active la alegerea curierului. Linkurile transmit doar latitudinea și longitudinea destinației. Furnizorul își stabilește traseul până la oprirea respectivă. Planul și ordinea opririlor rămân în RouteBridge. Disponibilitatea navigației depinde de aplicația furnizorului, conexiune și hărțile disponibile pe telefon. [Waze Deep Links](https://developers.google.com/waze/deeplinks) · [Google Maps URLs](https://developers.google.com/maps/documentation/urls/get-started)
-
-**Ruta pe hartă** afișează traseul publicat și opririle numerotate ale curierului conectat. În modul offline afișează traseul descărcat pe un fundal simplu.
 
 În **Ruta mea → Detalii rută**, alege **Descarcă itinerarul**. Fișierul HTML poate fi deschis sau imprimat după descărcare, inclusiv fără conexiune. Numele fișierului și antetul identifică ziua, ruta și versiunea. Antetul afișează și planul cu revizia folosită la publicare, fusul orar și momentul primirii datelor pe dispozitiv.
 
@@ -214,17 +182,13 @@ Ieșirea din cont ascunde ruta și curăță copia locală în browser, inclusiv
 
 ## Dovezi de livrare
 
-În PWA, după **Confirmă încărcarea**, deschide **Acte la încărcare → Scanează un act**. Pentru actele de la destinație, deschide **Dovezi** în oprirea cu rezultatul înregistrat. Actele se capturează cu camera ca imagini JPEG sau PNG, de cel mult 5 MiB fiecare.
-
-După o predare, deschide **Semnează primirea**. Destinatarul introduce prenumele și numele de familie și semnează pe telefon. **Salvează semnătura** păstrează numele și desenul PNG de cel mult 1 MiB ca o singură dovadă. Poți închide dialogul când dovada apare ca salvată pe telefon.
+În PWA, deschide oprirea cu rezultat înregistrat și alege **Dovezi**. Poți salva o fotografie JPEG sau PNG de cel mult 5 MiB și, pentru o predare, o semnătură PNG de cel mult 1 MiB. Desenul devine persistent când alegi **Salvează semnătura**. Poți închide dialogul după ce dovada apare ca salvată pe telefon.
 
 La reconectare, PWA sincronizează mai întâi rezultatul. O dovadă pentru un rezultat acceptat se leagă la tentativă. Dacă rezultatul ajunge la reconciliere, fișierul se leagă la evenimentul respectiv, fără să înregistreze o predare sau o încasare. În ambele cazuri, PWA elimină copia din coada telefonului după confirmarea fișierului de către server. O trimitere întreruptă se reia când aplicația poate rula din nou cu acces la rețea.
 
-CI rulează `tests/pwa-offline-browser.mjs` în WebKit pe o firmă sintetică. Proba pornește de la planul manual și verifică modurile hărții și publicarea. În PWA verifică harta descărcată, actele, fotografia, confirmarea semnată, rezultatul și rambursul, cu redeschidere offline și sincronizare unică după reconectare. Aceeași probă se poate rula în Chromium cu argumentul `chromium`. [Proba de browser](../tests/pwa-offline-browser.mjs)
-
 În **Dovezi salvate pe telefon** poți verifica fișierele rămase, reîncerca trimiterea sau elimina local un fișier cu confirmare. Opțiunea de a descărca o copie scrie fișierul în descărcările dispozitivului. Folosește-o în procedura de recuperare agreată cu firma. Coada este separată pe firmă și cont, persistă după logout și are o limită de 100 de fișiere sau 50 MiB. Sistemul de operare sau browserul poate elimina stocarea aplicației. Un rezultat respins rămâne cu dovada locală pentru verificare.
 
-În **Execuție**, dispecerul poate deschide actele de încărcare ale rutei și dovezile opririi sau ale evenimentului din **Evenimente de reconciliat**. Fiecare încărcare, tentativă sau eveniment acceptă până la patru dovezi disponibile ori în curs de încărcare. Exportul firmei include metadatele și legătura cu contextul operațional. Fișierele disponibile sunt păstrate în volum privat și incluse în copia de siguranță.
+În **Execuție**, dispecerul poate deschide dovezile unei opriri sau ale unui eveniment din **Evenimente de reconciliat**. Fiecare tentativă sau eveniment acceptă până la patru dovezi disponibile sau în curs de încărcare. Exportul firmei include metadatele și legătura cu tentativa sau evenimentul. Fișierele disponibile sunt păstrate în volum privat și incluse în copia de siguranță.
 
 ### Aplicarea unui rezultat la reconciliere
 
@@ -281,11 +245,11 @@ Fiecare firmă are contoare proprii, comune instanțelor API. Proprietarul, admi
 | Resursă | Plafon implicit | Configurare |
 | --- | ---: | --- |
 | Rânduri acceptate prin API sau fișiere CSV/XLSX | 30.000 pe oră | `RB_IMPORT_ROWS_PER_HOUR` |
-| Previzualizări și confirmări de import din fișier | 60 pe oră | `RB_FILE_PREVIEWS_PER_HOUR` |
+| Cereri de previzualizare fișier | 60 pe oră | `RB_FILE_PREVIEWS_PER_HOUR` |
 | Apeluri către geocoder pentru adrese fără rezultat în cache | 60 pe minut | `RB_GEOCODER_REQUESTS_PER_MINUTE` |
 | Calcule noi de rută | 30 la 10 minute | `RB_PLANNING_REQUESTS_PER_10_MINUTES` |
 
-Un calcul acceptă maximum 200 de opriri și 10 ture. Retrimiterea unui lot ori calcul deja acceptat, cu aceeași cheie și aceleași date, restituie jobul existent fără a contoriza din nou rândurile sau calculul. Previzualizările, confirmările și reîncercările din fișier consumă cota de procesare înainte de citirea fișierului. Fiecare instanță API procesează maximum două fișiere simultan. Un apel către geocoder se contabilizează înainte de solicitarea furnizorului, inclusiv dacă furnizorul răspunde cu o eroare. Sincronizările CRM au propriile reguli pentru cotele furnizorilor.
+Un calcul acceptă maximum 200 de opriri și 10 ture. Retrimiterea unui lot ori calcul deja acceptat, cu aceeași cheie și aceleași date, restituie jobul existent și păstrează consumul. O previzualizare se contabilizează la pornire. Un apel către geocoder se contabilizează înainte de solicitarea furnizorului, inclusiv dacă furnizorul răspunde cu o eroare. Sincronizările CRM au propriile reguli pentru cotele furnizorilor.
 
 La HTTP `429`, clientul poate citi `Retry-After` și datele `used`, `limit`, `requested` și `reset_at`. Pentru un lot mai mare decât plafonul orar, trimite loturi mai mici. Rutele deja publicate și evenimentele curierilor își continuă fluxul în timpul unei limitări tehnice.
 
@@ -381,24 +345,4 @@ Planifică exerciții periodice la volumul pilotului. Copia logică acoperă mom
 Evenimentele locale rămân asociate firmei, contului și dispozitivului. Sistemul de operare sau browserul poate elimina stocarea locală. Verifică acest caz pe dispozitivele pilot și păstrează procedura de reconciliere cu dispecerul. [Expirarea copiei și sincronizarea rezultatelor](#expirarea-copiei-și-sincronizarea-rezultatelor)
 
 Pentru staging și producție folosește TLS, chei diferite, baze separate, copii criptate, domenii CRM aprobate și audit de acces. Stabilește retenția, procedura de ștergere și contractele cu furnizorii în funcție de pilot. Verificarea bazei pe două firme este inclusă în testul local. Verificarea rolului de migrare și a izolării nivelului de rețea se repetă pe configurația utilizată în producție.
-
-## Importul asistat din extensie
-
-1. Deschide lista CRM în Chrome sau Edge. Apasă **Citește tabelele afișate**, alege tabelul și mapează ID-ul stabil, adresa și data livrării. Dacă o comandă are mai multe livrări, mapează și cheia livrării.
-2. Introdu originea HTTPS a instalației RouteBridge și apasă **Pregătește importul**. Extensia verifică din nou tabelul. Dacă datele ori structura s-au schimbat, cere recitirea și o nouă confirmare.
-3. Deschide RouteBridge, autentifică-te în firma corectă și deschide **Importă livrări**. Redeschide extensia și apasă **Trimite în fila activă**, apoi previzualizează și confirmă importul în aplicație. Lotul pregătit este disponibil 15 minute în sesiunea browserului. Sursa din dialog este originea site-ului citit, iar ID-urile sunt deduplicate în cadrul sursei și firmei.
-
-Acoperirea se referă la tabelul afișat. Pentru pagini virtualizate și tabele paginate folosește profilul API verificat sau un export complet al furnizorului. Când Bitrix24 ori amoCRM sincronizează deja aceeași comandă, verifică potrivirile între surse înainte de planificare. Dacă folosești exporturi CSV și import direct pentru aceeași listă, reconciliază loturile istorice deoarece CSV-ul obișnuit folosește sursa comună de fișiere. [Permisiunile extensiei](https://developer.chrome.com/docs/extensions/develop/concepts/declare-permissions)
-
-## Calificarea pilotului
-
-Pe staging, pregătește un CSV autorizat cu `source_record_id,classification` pentru întreaga selecție accesibilă contului CRM. Cu o conexiune citire-only și mapare deja activate, utilitarul pornește sincronizarea și compară domeniul, ID-urile, clasificările și eventualele duplicate. Pentru eșantionul geografic pregătește minimum 500 de rânduri `delivery_id,segment,lat,lon,radius_m`, unde coordonatele sunt referința verificată și raza este toleranța stabilită pentru fiecare adresă. Utilitarul măsoară răspunsurile aplicației pe segmente și latența p95. Potrivirea în rază și indicatorul furnizorului pentru numărul imobilului se raportează distinct. Adresele ambigue și acuratețea intrării se revizuiesc și manual.
-
-```sh
-python tests/qualify_pilot.py crm UUID_CONEXIUNE /cale/privata/referinta-crm.csv
-python tests/qualify_pilot.py addresses /cale/privata/referinta-adrese.csv
-python tests/verify_osrm.py --stops 200 --vehicles 10 --solver-seconds 30
-```
-
-Configurează `RB_PILOT_BASE`, `RB_PILOT_EMAIL`, `RB_PILOT_PASSWORD` în mediul de lucru autorizat. Proba OSRM folosește `RB_TEST_BASE`, `RB_OSRM_TEST_URL`, `RB_ROAD_OWNER` și `RB_ROAD_PASSWORD` și creează date sintetice în firma de staging dedicată. Înrolează administratorul din RouteBridge. Rulează probele dintr-un terminal interactiv, unde poți introduce fără afișare codul unic de autentificare. Repetă benchmarkul la 50, 100 și 200 de opriri, apoi califică scrierea CRM pe un câmp logistic dintr-un lot controlat și verifică recitirea și automatizările. În Bitrix24, mutarea între categorii are propriul eveniment, disponibil prin aplicație. Pentru profilul asistat cu webhook, scanarea periodică verifică și ieșirile dintre categorii. [Evenimente Bitrix24](https://apidocs.bitrix24.com/api-reference/crm/deals/events/index.html) · [API amoCRM](https://www.amocrm.ru/developers/content/crm_platform/leads-api)
 

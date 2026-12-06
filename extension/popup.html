@@ -1,32 +1,17 @@
 <!doctype html>
 <html lang="ro">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RouteBridge Import</title><link rel="stylesheet" href="popup.css"></head>
+<head><meta charset="utf-8"><title>RouteBridge Import</title><link rel="stylesheet" href="popup.css"></head>
 <body>
   <h1>Import RouteBridge</h1>
   <button id="scan" type="button">Citește tabelele afișate</button>
   <p id="status" role="status" aria-live="polite"></p>
-  <section id="draft" aria-labelledby="draft-title" hidden>
-    <h2 id="draft-title">Import pregătit</h2>
-    <p id="draft-summary"></p>
-    <p>În fila RouteBridge deschide „Importă livrări”, apoi redeschide extensia și trimite lotul pentru previzualizare.</p>
-    <div class="actions">
-      <button id="send" type="button">Trimite în fila activă</button>
-      <button id="open" class="secondary" type="button">Deschide RouteBridge</button>
-      <button id="discard" class="secondary" type="button">Renunță la lot</button>
-    </div>
-  </section>
   <label id="table-field" hidden>Tabel <select id="tables"></select></label>
   <form id="mapping" hidden>
     <div id="fields"></div>
     <p id="warning" hidden>Antetele tabelului s-au schimbat. Verifică din nou câmpurile înainte de export.</p>
     <label id="ack-field" hidden><input id="ack" type="checkbox"> Confirm maparea după această schimbare</label>
-    <div id="sample" tabindex="0" role="region" aria-label="Primele rânduri din tabel"></div>
-    <label for="destination">Adresa instalației RouteBridge</label>
-    <input id="destination" type="text" inputmode="url" placeholder="https://rute.firma.md" maxlength="250" autocomplete="off" spellcheck="false">
-    <div class="actions">
-      <button type="submit" value="prepare">Pregătește importul</button>
-      <button class="secondary" type="submit" value="csv">Descarcă CSV</button>
-    </div>
+    <div id="sample"></div>
+    <button type="submit">Descarcă CSV</button>
   </form>
   <script type="module" src="popup.js"></script>
 </body>
