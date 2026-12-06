@@ -239,6 +239,7 @@ type ImportTemplate={id:string;name:string;format:'csv'|'xlsx'}
 export function FileImportDialog({onClose,onComplete}:{onClose:()=>void;onComplete:()=>void}) {
   const {l}=useLanguage()
   const [file,setFile]=useState<File|null>(null)
+  const [extensionSource,setExtensionSource]=useState('')
   const [delimiter,setDelimiter]=useState('')
   const [sheet,setSheet]=useState(0)
   const [mapping,setMapping]=useState<Record<string,string>>({})
@@ -261,6 +262,7 @@ export function FileImportDialog({onClose,onComplete}:{onClose:()=>void;onComple
   function form(){
     const body=new FormData()
     if(file) body.append('file',file)
+    if(extensionSource)body.set('extension_origin',extensionSource)
     if(templateId)body.set('template_id',templateId)
     else{body.set('delimiter',delimiter);body.set('sheet',String(sheet));body.set('mapping',JSON.stringify(mapping))}
     return body
@@ -308,6 +310,7 @@ export function FileImportDialog({onClose,onComplete}:{onClose:()=>void;onComple
   return <Dialog title={l('Importă livrări','Импорт доставок')} wide onClose={()=>{if(!busy)onClose()}}>
     <Failure error={error||result.error||templates.error}/>
     {!job&&<div className="stack compact-stack">
+      {extensionSource&&<p className="notice" role="status">{l('Sursa extensiei','Источник расширения')} <bdi>{extensionSource}</bdi></p>}
       {!!templates.data?.items.length&&<div className="stack compact-stack">
         <label className="field">{l('Șablon de import','Шаблон импорта')}
           <select value={templateId} disabled={busy} onChange={event=>selectTemplate(event.target.value)}>
@@ -325,9 +328,16 @@ export function FileImportDialog({onClose,onComplete}:{onClose:()=>void;onComple
       <label className="file-picker"><FileSpreadsheet size={24}/><span><strong>{file?.name||l('Fișier CSV sau XLSX','Файл CSV или XLSX')}</strong>
         <small>{l('Până la 10 MiB și 10.000 de rânduri, cu un ID stabil pentru fiecare livrare.','До 10 МиБ и 10 000 строк со стабильным идентификатором доставки.')}</small></span>
         <span className="button secondary" aria-hidden="true">{file?l('Schimbă fișierul','Заменить файл'):l('Alege fișierul','Выбрать файл')}</span>
-        <input type="file" className="sr-only" accept=".csv,.xlsx" disabled={busy}
+        <input type="file" className="sr-only" accept=".csv,.xlsx" disabled={busy} data-routebridge-extension-import
           aria-label={file?l('Schimbă fișierul','Заменить файл'):l('Alege fișierul','Выбрать файл')}
-          onChange={e=>{setFile(e.target.files?.[0]||null);setError(undefined);setTemplateSaved(false);setPreview(null);setSheet(0);setMapping({});setKey(crypto.randomUUID())}}/></label>
+          onChange={e=>{
+            const selected=e.target.files?.[0]||null
+            const source=e.target.dataset.extensionSource||''
+            delete e.target.dataset.extensionSource
+            if(source)selectTemplate('')
+            setExtensionSource(source)
+            setFile(selected);setError(undefined);setTemplateSaved(false);setPreview(null);setSheet(0);setMapping({});setKey(crypto.randomUUID())
+          }}/></label>
       {!templateId&&<div className="form-grid">
         {file?.name.toLowerCase().endsWith('.csv')&&<label className="field">{l('Separator','Разделитель')}<select value={delimiter} disabled={busy}
           onChange={e=>{setDelimiter(e.target.value);setMapping({});setPreview(null);setError(undefined);setKey(crypto.randomUUID())}}>

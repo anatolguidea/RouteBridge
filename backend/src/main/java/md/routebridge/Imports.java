@@ -21,11 +21,16 @@ final class Imports {
     Imports(Db db, Jobs jobs,TechnicalBudget budget) { this.db=db; this.jobs=jobs;this.budget=budget; }
 
     UUID fileConnection(UUID tenant) {
+        return fileConnection(tenant,"files","CSV / XLSX");
+    }
+
+    UUID fileConnection(UUID tenant,String account,String name) {
         db.run("""
             insert into connections(tenant_id,id,provider,external_account_id,name,status)
-            values(?,?,'FILE','files','CSV / XLSX','READY') on conflict do nothing
-            """,tenant,UUID.randomUUID());
-        return (UUID)db.one("select id from connections where tenant_id=? and provider='FILE'",tenant).get("id");
+            values(?,?,'FILE',?,?,'READY') on conflict do nothing
+            """,tenant,UUID.randomUUID(),account,name);
+        return (UUID)db.one("select id from connections where tenant_id=? and provider='FILE' and external_account_id=?",
+            tenant,account).get("id");
     }
 
     UUID queue(UUID tenant,UUID connection,String key,JsonNode items, boolean file) {

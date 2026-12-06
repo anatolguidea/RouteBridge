@@ -11,6 +11,7 @@ export function useLanguage() {
 const labels:Record<string,[string,string]>={
  PLANS_NOT_COMPARABLE:['Planurile folosesc date sau selecții diferite.','В планах разные данные или подборки.'],
  INVALID_MAPPING:['Verifică formatul JSON al mapării.','Проверьте формат JSON сопоставления.'],
+ INVALID_EXTENSION_ORIGIN:['Originea importului din extensie este invalidă. Pregătește lotul din nou.','Адрес источника расширения недействителен. Подготовьте пакет заново.'],
  INVALID_BITRIX_CURSOR:['Bitrix24 a trimis paginarea incompletă. Reia sincronizarea după verificarea portalului.','Bitrix24 вернул некорректный указатель страницы. Проверьте портал и повторите синхронизацию.'],
  CRM_INVALID_RESPONSE:['CRM a trimis un răspuns incomplet. Verifică sursa și reîncearcă.','CRM вернула неполный ответ. Проверьте источник и повторите попытку.'],
  CRM_OAUTH_CODE_REJECTED:['amoCRM a refuzat codul. Verifică integrarea și adresa de redirecționare, apoi generează un cod nou.','amoCRM отклонила код. Проверьте интеграцию и адрес перенаправления, затем получите новый код.'],

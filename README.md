@@ -98,7 +98,9 @@ Proprietarul poate descărca datele operaționale și configura retenția import
 
 Pentru Bitrix24 folosește profilul CRM Classic `entityTypeId=2`. Ecranul de conectare acceptă codul inbound în format `utilizator/secret`, cu domeniul aprobat separat. Pentru amoCRM API v4 poți folosi codul din integrarea amoCRM sau tokenurile existente. Conexiunea arată calea secretă de callback o singură dată. Activează o mapare după previzualizarea exemplelor și a etapelor. Pentru scriere selectează un câmp logistic dedicat, după un test de drepturi și automatizări. [Documentația Bitrix24](https://apidocs.bitrix24.com/api-reference/crm/universal/crm-item-list.html) · [Autorizarea amoCRM](https://www.amocrm.ru/developers/content/oauth/step-by-step)
 
-Extensia demonstrativă Manifest V3 se încarcă din directorul `extension/` prin **Load unpacked** în Chrome/Edge. Extrage, la acțiunea utilizatorului, rândurile vizibile ale unui tabel HTML, verifică schimbările de antet și generează CSV. Raportează explicit acoperirea. Importul și validarea au loc în aplicație.
+Extensia Manifest V3 se încarcă din directorul `extension/` prin **Load unpacked** în Chrome sau Edge. Citește la cerere rândurile afișate ale unui tabel HTML, verifică dacă tabelul s-a schimbat și poate pregăti lotul direct pentru dialogul de import din RouteBridge. Importul folosește sesiunea web, previzualizarea și confirmarea operatorului. Exportul CSV rămâne disponibil. [Importul din extensie](docs/operare.md#importul-asistat-din-extensie)
+
+[Staging și promovarea imaginilor](docs/operare.md#staging-și-producție) · [Calificarea unui portal CRM și a geocoderului](docs/operare.md#calificarea-pilotului)
 
 [Compatibilitatea surselor și probele de calificare](docs/operare.md#sincronizare-și-alerte) · [Testarea mapării CRM](docs/operare.md#testarea-și-activarea-mapării-crm) · [Acces de suport și incidente](docs/operare.md#acces-de-suport-și-răspuns-la-incidente)
 

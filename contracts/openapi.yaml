@@ -1858,6 +1858,7 @@ components:
               sheet: {type: integer, minimum: 0, default: 0}
               mapping: {type: string, description: Obiect JSON cu numele coloanelor}
               template_id: {type: string, format: uuid, description: Când este furnizat se folosesc configurația și maparea șablonului}
+              extension_origin: {type: string, maxLength: 250, description: Originea HTTP sau HTTPS citită de extensie. Identifică sursa de import în cadrul firmei.}
   responses:
     CrmCatalog:
       description: Nume și identificatori stabili din CRM în ordinea furnizorului

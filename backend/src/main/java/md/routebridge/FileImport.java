@@ -14,6 +14,7 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.*;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.charset.*;
 import java.security.Principal;
@@ -97,9 +98,11 @@ final class FileImport {
     @PostMapping("/preview") Map<String,?> preview(Principal p,HttpServletRequest req,
         @RequestParam MultipartFile file,@RequestParam(defaultValue="") String delimiter,
         @RequestParam(defaultValue="0") int sheet,@RequestParam(defaultValue="{}") String mapping,
-        @RequestParam(name="template_id",required=false) UUID templateId) {
+        @RequestParam(name="template_id",required=false) UUID templateId,
+        @RequestParam(name="extension_origin",defaultValue="") String extensionOrigin) {
         var actor=identity.current(p,req);
         actor.require("OWNER","ADMIN","DISPATCHER");
+        if (!extensionOrigin.isEmpty()) verifyExtensionOrigin(extensionOrigin);
         budget.consume(actor.tenant(),TechnicalBudget.Resource.FILE_PREVIEWS,1);
         var input=open(actor.tenant(),file,delimiter,sheet,mapping,templateId);
         Sheet result=input.sheet;
@@ -112,15 +115,33 @@ final class FileImport {
     @PostMapping ResponseEntity<?> commit(Principal p,HttpServletRequest req,@RequestHeader("Idempotency-Key") String key,
         @RequestParam MultipartFile file,@RequestParam(defaultValue="") String delimiter,
         @RequestParam(defaultValue="0") int sheet,@RequestParam(defaultValue="{}") String mapping,
-        @RequestParam(name="template_id",required=false) UUID templateId) {
+        @RequestParam(name="template_id",required=false) UUID templateId,
+        @RequestParam(name="extension_origin",defaultValue="") String extensionOrigin) {
         Jobs.requireKey(key);
         var actor=identity.current(p,req);
         actor.require("OWNER","ADMIN","DISPATCHER");
+        URI origin=extensionOrigin.isEmpty()?null:verifyExtensionOrigin(extensionOrigin);
         var input=open(actor.tenant(),file,delimiter,sheet,mapping,templateId);
         var items=db.json.createArrayNode();
         input.sheet.rows.forEach(row -> items.add(normalize(row,input.mapping,input.usesTemplate)));
-        UUID connection=imports.fileConnection(actor.tenant());
-        return ImportApi.accepted(imports.queue(actor.tenant(),connection,key,items,true),"import-batches");
+        UUID job=db.tx(()->{
+            UUID connection=origin==null?imports.fileConnection(actor.tenant()):imports.fileConnection(actor.tenant(),
+                "extension:"+origin,"Extensie · "+origin.getAuthority());
+            return imports.queue(actor.tenant(),connection,key,items,true);
+        });
+        return ImportApi.accepted(job,"import-batches");
+    }
+
+    private static URI verifyExtensionOrigin(String value) {
+        try {
+            URI uri=URI.create(value);
+            if (value.length()<=250 && Set.of("http","https").contains(uri.getScheme()) && uri.getHost()!=null
+                && uri.getRawUserInfo()==null && uri.getPort()<=65535 && uri.getPath().isEmpty() && uri.getRawQuery()==null
+                && uri.getRawFragment()==null && value.equals(uri.toString().toLowerCase(Locale.ROOT))) return uri;
+        } catch (IllegalArgumentException invalid) {
+            throw Problem.bad("INVALID_EXTENSION_ORIGIN");
+        }
+        throw Problem.bad("INVALID_EXTENSION_ORIGIN");
     }
 
     private ImportInput open(UUID tenant,MultipartFile file,String delimiter,int sheet,String text,UUID templateId) {
