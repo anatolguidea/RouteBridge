@@ -22,7 +22,7 @@ Folosește Java 21, Maven 3.9, PostgreSQL 17 cu PostGIS, Python 3.13 și Node.js
 
 Folosește câte un terminal pentru fiecare serviciu.
 
-1. Instalează dependențele workerului și pornește-l.
+1. Instalează dependențele solverului Python de referință și pornește-l pentru dezvoltare fără Docker. Compose pornește solverul nativ C++.
 
    ```powershell
    py -3.13 -m venv .venv
@@ -86,6 +86,7 @@ Proprietarul poate descărca datele operaționale și configura retenția import
 | `RB_CREDENTIAL_KEY` | Cheie AES de 32 de octeți în Base64 pentru credențiale CRM recuperabile. Salvează cheia separat de backupul bazei. |
 | `RB_CRM_HOSTS` | Listă de domenii CRM aprobate, separate prin virgulă. Numai domenii explicite, HTTPS și destinații publice. |
 | `RB_OSRM_URL`, `RB_ROUTING_VERSION` | Serviciul rutier privat și identificatorul versiunii datelor. Cu ambele configurate, și demo-ul calculează pe rețeaua OSRM. Configurația demo fără OSRM folosește un traseu schematic. |
+| `RB_OSRM_PROFILE`, `RB_OSRM_EXCLUDE_CLASSES` | Profilul pus la dispoziție de instanța OSRM și clasele de drum pe care profilul le acceptă ca excluderi. Matricea și geometria folosesc aceeași configurare. |
 | `RB_SERVICE_AREA_GEOJSON`, `RB_EXCLUDED_GEOJSON` | Geometrii GeoJSON Polygon/MultiPolygon cu zonele servite/excluse. Verifică pe infrastructura pilotului datele de frontieră și profilul rutier. |
 | `RB_GEOCODER_URL` | Serviciu propriu/contractual compatibil cu endpointul Nominatim Search. Candidații structurați necesită confirmare. |
 | `VITE_MAP_STYLE_URL` | Stil MapLibre servit prin HTTPS sau din aceeași origine. Configurarea implicită a demo-ului folosește harta locală. |
@@ -96,9 +97,13 @@ Proprietarul poate descărca datele operaționale și configura retenția import
 | `RB_MONITORING_TOKEN` | Secret opțional pentru colectarea metricilor prin API-ul privat. Configurarea colectorului este în [ghidul de operare](docs/operare.md#sincronizare-și-alerte). |
 | `RB_REQUIRE_ADMIN_MFA`, `RB_MFA_KEY` | Activează obligația MFA pentru proprietari și administratori și configurează cheia separată de 32 de octeți în Base64. Înrolarea și recuperarea sunt în [ghidul de operare](docs/operare.md#autentificarea-administratorilor-în-doi-pași). |
 
-Pentru Bitrix24 folosește profilul CRM Classic `entityTypeId=2`. Ecranul de conectare acceptă codul inbound în format `utilizator/secret`, cu domeniul aprobat separat. Pentru amoCRM API v4 poți folosi codul din integrarea amoCRM sau tokenurile existente. Conexiunea arată calea secretă de callback o singură dată. Activează o mapare după previzualizarea exemplelor și a etapelor. Pentru scriere selectează un câmp logistic dedicat, după un test de drepturi și automatizări. [Documentația Bitrix24](https://apidocs.bitrix24.com/api-reference/crm/universal/crm-item-list.html) · [Autorizarea amoCRM](https://www.amocrm.ru/developers/content/oauth/step-by-step)
+În **Conexiuni → Conectează o sursă → Bitrix24**, alege Classic pentru tranzacții sau REST 3.0 pentru tranzacții, lead-uri ori un Smart Process cu etape. Introdu webhookul de intrare în format `utilizator/secret` și domeniul aprobat separat. Pentru amoCRM API v4 poți folosi codul din integrare sau tokenurile existente. Conexiunea arată calea secretă de callback o singură dată. Activează maparea după previzualizarea exemplelor și a etapelor. Pentru scriere, selectează un câmp logistic dedicat și verifică drepturile în portal. [Configurarea Bitrix24](docs/operare.md#conectarea-unui-portal-bitrix24) · [Autorizarea amoCRM](https://www.amocrm.ru/developers/content/oauth/step-by-step)
+
+Pentru un cont `subdomeniu.kommo.com`, alege **Kommo** în **Conexiuni** și aprobă domeniul exact în `RB_CRM_HOSTS`. Profilul `kommo-lead-v4` verifică ID-ul și subdomeniul contului. Acceptă codul OAuth sau tokenul existent, inclusiv tokenul unei integrări private. [Configurarea Kommo](docs/operare.md#conectarea-unui-cont-kommo)
 
 Extensia Manifest V3 se încarcă din directorul `extension/` prin **Load unpacked** în Chrome sau Edge. Citește la cerere rândurile afișate ale unui tabel HTML, verifică dacă tabelul s-a schimbat și poate pregăti lotul direct pentru dialogul de import din RouteBridge. Importul folosește sesiunea web, previzualizarea și confirmarea operatorului. Exportul CSV rămâne disponibil. [Importul din extensie](docs/operare.md#importul-asistat-din-extensie)
+
+[Configurația agentului și contractul 1C](integrations/onec/README.md) · [Conectorul HTTP/JSON universal](docs/integrari-http-json.md)
 
 [Staging și promovarea imaginilor](docs/operare.md#staging-și-producție) · [Calificarea unui portal CRM și a geocoderului](docs/operare.md#calificarea-pilotului)
 
