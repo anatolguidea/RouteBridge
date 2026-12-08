@@ -40,6 +40,7 @@ export function mappedGrid(rows,mapping) {
 export const DRAFT_KEY='import-draft'
 export const DRAFT_TTL=15*60*1000
 export const DRAFT_LIMIT=5*1024*1024
+const CONNECTION_ID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 export function routeBridgeOrigin(value) {
   const invalid='Introdu adresa HTTPS a instalației RouteBridge, fără cale sau parametri.'
@@ -51,13 +52,20 @@ export function routeBridgeOrigin(value) {
   return url.origin
 }
 
-export function createDraft(origin,source,mapped,now=Date.now()) {
+export function validateSourceConnection(value) {
+  const id=value.trim().toLowerCase()
+  if(!CONNECTION_ID.test(id))throw new Error('Copiază codul de asociere din profilul sursei, în Conexiuni.')
+  return id
+}
+
+export function createDraft(origin,source,mapped,sourceConnection,now=Date.now()) {
   const content=csv(mapped.headers,mapped.rows,{spreadsheet:false})
   if(new TextEncoder().encode(content).length>DRAFT_LIMIT)
     throw new Error('Selecția depășește 5 MiB. Împarte importul în loturi mai mici.')
-  return {origin:routeBridgeOrigin(origin),source:new URL(source).origin,content,count:mapped.rows.length,expires:now+DRAFT_TTL}
+  return {origin:routeBridgeOrigin(origin),source:new URL(source).origin,content,count:mapped.rows.length,expires:now+DRAFT_TTL,
+    sourceConnection:validateSourceConnection(sourceConnection)}
 }
 
 export function readyDraft(draft,now=Date.now()) {
-  return draft&&Number.isFinite(draft.expires)&&draft.expires>now?draft:null
+  return draft&&CONNECTION_ID.test(draft.sourceConnection)&&Number.isFinite(draft.expires)&&draft.expires>now?draft:null
 }

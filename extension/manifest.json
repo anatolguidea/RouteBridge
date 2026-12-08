@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "RouteBridge Import",
-  "version": "0.2.0",
-  "minimum_chrome_version": "102",
+  "version": "0.4.0",
+  "minimum_chrome_version": "112",
   "description": "Previzualizează un tabel selectat și pregătește rândurile afișate pentru import în RouteBridge.",
   "permissions": ["activeTab", "scripting", "storage"],
   "action": {"default_title": "RouteBridge Import", "default_popup": "popup.html"}
