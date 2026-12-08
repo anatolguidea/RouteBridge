@@ -1,0 +1,7 @@
+ortools	https://github.com/google/or-tools.git	v9.15	551ad10d94835c99e5e1e684500d3db398c0e345
+absl	https://github.com/abseil/abseil-cpp.git	20250814.1	d38452e1ee03523a208362186fd42248ff2609f6
+protobuf	https://github.com/protocolbuffers/protobuf.git	v33.1	a8d85ffbc7158660b4247f732371d1b07780510e
+re2	https://github.com/google/re2.git	2025-08-12	0f6c07eae69151e606acb3d9232750c3442dff23
+eigen3	https://gitlab.com/libeigen/eigen.git	3.4.0	3147391d946bb4b6c68edd901f2add6ac1f31f8c
+json	https://github.com/nlohmann/json.git	v3.12.0	55f93686c01528224f448c19128836e7df245f72
+httplib	https://github.com/yhirose/cpp-httplib.git	v0.67.0	7800c3dc5b33285cbb18baa5998de4ff7ef63515
