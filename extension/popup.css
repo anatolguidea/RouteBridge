@@ -1,6 +1,6 @@
 :root {
-  color:#17243a;background:#f2f5fb;font:14px/1.45 "Segoe UI",sans-serif;
-  --blue:#234adc;--ink:#17243a;--muted:#52627b;--line:#d6dfed;--surface:#fff;
+  color:#17243a;background:var(--canvas);font:14px/1.45 "Segoe UI",sans-serif;
+  --blue:#234adc;--ink:#17243a;--muted:#52627b;--line:#d6dfed;--surface:#fff;--canvas:#f2f5fb;
 }
 [hidden] { display:none }
 body { margin:0;width:410px;max-width:100%;padding:0 1rem 1rem;box-sizing:border-box }
@@ -32,6 +32,13 @@ th { color:#405676;background:#e9effa;font-weight:650 }
 button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible,#sample:focus-visible { outline:3px solid #3158e9;outline-offset:2px }
 #source-connection { box-sizing:border-box;width:100% }
 #source-connection-hint { color:var(--muted);margin:.35rem 0 .7rem;overflow-wrap:anywhere }
+@media (max-width: 350px), (max-height: 800px) {
+  :root { scroll-padding-block-end:7.5rem }
+  #mapping > .actions {
+    position:sticky;inset-block-end:0;z-index:1;padding-block:.45rem;
+    border-block-start:1px solid var(--line);background:var(--canvas);
+  }
+}
 @media (max-width: 350px) {
   .mapping-fields { grid-template-columns: minmax(0,1fr); }
   button, select, input[type=text] { min-height:44px; }

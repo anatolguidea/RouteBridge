@@ -121,12 +121,13 @@ try{
   const version=await call('Browser.getVersion')
   const extension=(await call('Extensions.loadUnpacked',{path:resolve('extension')})).id
   const popupURL='chrome-extension://'+extension+'/popup.html'
+  const popupReady='document.readyState==="complete" && !!document.querySelector("#scan")'
   async function popupFor(url) {
     const tab=await byUrl(url,'tab')
     await call('Target.activateTarget',{targetId:tab.targetId})
     await call('Extensions.triggerAction',{id:extension,targetId:tab.targetId})
     const popup=await attach(await byUrl(popupURL))
-    await waitFor(()=>evaluation(popup,'!!document.querySelector("#scan")'),'popup')
+    await waitFor(()=>evaluation(popup,popupReady),'popup')
     return popup
   }
   const application=app.origin+'/'
@@ -165,6 +166,7 @@ try{
   const sourceUrl=origin+'/orders'
   await call('Target.createTarget',{url:sourceUrl})
   const sourcePage=await attach(await byUrl(sourceUrl))
+  await waitFor(()=>evaluation(sourcePage,'!!document.querySelector("tbody tr")'),'source table rows')
   const capture=await popupFor(sourceUrl)
   async function scan(popup=capture){
     await evaluation(popup,'document.querySelector("#scan").click()')
@@ -378,6 +380,7 @@ try{
   const gridUrl=origin+'/grid-orders'
   await call('Target.createTarget',{url:gridUrl})
   const gridPage=await attach(await byUrl(gridUrl))
+  await waitFor(()=>evaluation(gridPage,'!!document.querySelector(\'[role="grid"] [aria-rowindex="42"]\')'),'source grid rows')
   const gridPopup=await popupFor(gridUrl)
   await scan(gridPopup)
   assert.match(await evaluation(gridPopup,'document.querySelector("#status").textContent'),/Acoperire parțială.*2 rânduri citite/)
@@ -414,6 +417,8 @@ try{
 
   const frameUrl=origin+'/frames-only'
   await call('Target.createTarget',{url:frameUrl})
+  const framePage=await attach(await byUrl(frameUrl))
+  await waitFor(()=>evaluation(framePage,'!!document.querySelector("iframe")'),'source iframe')
   const framePopup=await popupFor(frameUrl)
   await evaluation(framePopup,'document.querySelector("#scan").click()')
   await waitFor(()=>evaluation(framePopup,'document.querySelector("#status").textContent.includes("cadre încorporate")'),'iframe guidance')
@@ -424,14 +429,33 @@ try{
   await call('Target.activateTarget',{targetId:(await byUrl(gridUrl,'tab')).targetId})
   const layoutPage=await attach(await call('Target.createTarget',{url:popupURL,background:true}))
   await call('Emulation.setDeviceMetricsOverride',{width:320,height:800,deviceScaleFactor:1,mobile:false},layoutPage)
-  await waitFor(()=>evaluation(layoutPage,'!!document.querySelector("#scan")'),'popup layout page')
+  await waitFor(()=>evaluation(layoutPage,popupReady),'popup layout page')
   await scan(layoutPage)
-  assert(await evaluation(layoutPage,`document.querySelector('#optional-mapping').open&&
-    document.querySelector('select[name="contact_name"]').value==='3'`))
+  const restored=await evaluation(layoutPage,`({
+    open:document.querySelector('#optional-mapping').open,
+    value:document.querySelector('select[name="contact_name"]').value
+  })`)
+  assert.deepEqual(restored,{open:true,value:'3'},'The saved optional mapping is expanded')
   await evaluation(layoutPage,'document.querySelector("#optional-mapping summary").click()')
-  assert(await evaluation(layoutPage,`innerWidth===320&&document.documentElement.scrollWidth<=innerWidth&&
-    document.querySelector('#optional-mapping summary').getBoundingClientRect().height>=44&&
-    document.querySelector('button[value="prepare"]').getBoundingClientRect().bottom<=innerHeight`))
+  await evaluation(layoutPage,'document.fonts.ready.then(()=>true)')
+  const layout=await evaluation(layoutPage,`(()=>{
+    const prepare=document.querySelector('button[value="prepare"]')
+    const bounds=prepare.getBoundingClientRect()
+    const hit=document.elementFromPoint(bounds.x+bounds.width/2,bounds.y+bounds.height/2)
+    return {
+      viewportWidth:innerWidth,
+      viewportHeight:innerHeight,
+      documentWidth:document.documentElement.scrollWidth,
+      summaryHeight:document.querySelector('#optional-mapping summary').getBoundingClientRect().height,
+      prepareBottom:bounds.bottom,
+      prepareReachable:prepare.contains(hit)
+    }
+  })()`)
+  assert.equal(layout.viewportWidth,320)
+  assert(layout.documentWidth<=layout.viewportWidth,`The popup exceeds the viewport width (${layout.documentWidth}px)`)
+  assert(layout.summaryHeight>=44,`The optional mapping touch target is ${layout.summaryHeight}px high`)
+  assert(layout.prepareBottom<=layout.viewportHeight,`The prepare button ends at ${layout.prepareBottom}px in a ${layout.viewportHeight}px viewport`)
+  assert.equal(layout.prepareReachable,true,'The prepare button is reachable without scrolling')
   if(process.env.RB_EXTENSION_SCREENSHOT){
     const {data}=await call('Page.captureScreenshot',{format:'png'},layoutPage)
     await writeFile(process.env.RB_EXTENSION_SCREENSHOT,Buffer.from(data,'base64'))
