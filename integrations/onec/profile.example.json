@@ -1,0 +1,46 @@
+{
+  "source_instance": "depozit-onec-a",
+  "routebridge_url": "https://rute.example",
+  "odata_url": "https://onec.intern.example/contract/odata/standard.odata",
+  "timezone": "Europe/Chisinau",
+  "entity": "Document_Sales",
+  "cursor_field": "ChangedAt",
+  "revision_field": "IntegrationRevision",
+  "expand": ["Receiver"],
+  "mapping": {
+    "status": "ready_for_delivery",
+    "cancel_field": "DeletionMark",
+    "cancel_values": [true],
+    "fields": {
+      "address": "DeliveryAddress",
+      "address.locality": "DeliveryLocality",
+      "address.street": "DeliveryStreet",
+      "address.house_number": "DeliveryHouse",
+      "delivery_date": "DeliveryDate",
+      "order_number": "Number",
+      "recipient.name": "Receiver.Description",
+      "weight_grams": "WeightKg",
+      "dimensions_mm.length": "LengthCm",
+      "dimensions_mm.width": "WidthCm",
+      "dimensions_mm.height": "HeightCm"
+    },
+    "factors": {
+      "weight_grams": 1000,
+      "dimensions_mm.length": 10,
+      "dimensions_mm.width": 10,
+      "dimensions_mm.height": 10
+    },
+    "items_path": "Lines",
+    "item_fields": {
+      "line_id": "LineNumber",
+      "sku": "Product_Key",
+      "name": "ProductName",
+      "quantity": "Quantity",
+      "unit": "UnitCode",
+      "weight_grams": "LineWeightKg",
+      "package_count": "PackageCount"
+    },
+    "item_factors": {"weight_grams": 1000},
+    "item_unit": "buc"
+  }
+}
