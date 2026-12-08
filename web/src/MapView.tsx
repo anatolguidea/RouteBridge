@@ -63,9 +63,11 @@ function RoutePreview({items,lines,label}:{items:MapItem[];lines:Line[];label:st
     const draw=()=>{
       const width=canvas.clientWidth,height=canvas.clientHeight
       if(width<=padding.horizontal*2||height<=padding.vertical*2)return
-      canvas.width=Math.round(width*density)
-      canvas.height=Math.round(height*density)
-      paint.scale(density,density)
+      const pixelWidth=Math.round(width*density),pixelHeight=Math.round(height*density)
+      if(canvas.width!==pixelWidth)canvas.width=pixelWidth
+      if(canvas.height!==pixelHeight)canvas.height=pixelHeight
+      paint.setTransform(density,0,0,density,0,0)
+      paint.clearRect(0,0,width,height)
       const scale=Math.min((width-padding.horizontal*2)/Math.max((east-west)*longitudeScale,.00001),
         (height-padding.vertical*2)/Math.max(north-south,.00001))
       const project=(lon:number,lat:number):[number,number]=>[
