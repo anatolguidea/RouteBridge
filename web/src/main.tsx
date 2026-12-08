@@ -24,6 +24,7 @@ function App() {
   const [invite,setInvite]=useState(invitationFromHash)
   const [error,setError]=useState<unknown>()
   const restoration=useRef(0)
+  const restorationRequest=useRef<AbortController|null>(null)
   function showProfile(next:Profile|null) {
     setSessionScope(next?next.tenant_id+':'+next.user.id:null)
     if(!localStorage.getItem('rb-language')){
@@ -34,10 +35,14 @@ function App() {
   async function apply(next:Profile,current:()=>boolean) {
     if(!current())return
     await remember(next).catch(()=>undefined)
-    if(current()){setMfa(null);showProfile(next)}
+    if(current()){setMfa(null);setError(undefined);showProfile(next)}
   }
   async function restore() {
     const generation=++restoration.current
+    restorationRequest.current?.abort()
+    const request=new AbortController()
+    restorationRequest.current=request
+    const {signal}=request
     const current=()=>generation===restoration.current&&!localStorage.getItem(signedOutKey)
     if(localStorage.getItem(signedOutKey)){
       setMfa(null);showProfile(null)
@@ -50,20 +55,20 @@ function App() {
       if(current())showProfile(existing||null)
       return
     }
-    try {await apply(await api<Profile>('/v1/session'),current)}
+    try {await apply(await api<Profile>('/v1/session',{signal}),current)}
     catch(e){
       if(!current())return
       if(e instanceof ApiError&&[401,403].includes(e.status)){
         await forgetProfile().catch(()=>undefined)
         if(!current())return
         setMfa(null)
-        if(e.code==='TEAM_ACCESS_CHANGED')setError(e)
+        setError(e.code==='TEAM_ACCESS_CHANGED'?e:undefined)
         if(e.code==='MFA_REQUIRED'){
           try{
-            const challenge=await api<{state:string}>('/v1/session/mfa')
+            const challenge=await api<{state:string}>('/v1/session/mfa',{signal})
             if(!current())return
             if(challenge.state==='ENROLL'||challenge.state==='VERIFY')setMfa(challenge.state)
-            else if(challenge.state==='READY'){await apply(await api<Profile>('/v1/session'),current);return}
+            else if(challenge.state==='READY'){await apply(await api<Profile>('/v1/session',{signal}),current);return}
             else setError(new ApiError(401,'MFA_PASSWORD_REQUIRED'))
           }catch(failure){if(current())setError(failure)}
         }
@@ -100,6 +105,8 @@ function App() {
     document.addEventListener('visibilitychange',visible)
     void restore()
     return ()=>{
+      restoration.current++
+      restorationRequest.current?.abort()
       removeEventListener('routebridge:unauthorized',unauthorized)
       removeEventListener('routebridge:scope-changed',changedScope)
       removeEventListener('storage',changed)
@@ -128,6 +135,7 @@ function App() {
   async function logout() {
     const remote=signOut().catch(()=>undefined)
     restoration.current++
+    restorationRequest.current?.abort()
     setError(undefined);setMfa(null);showProfile(null)
     await forgetProfile(profile||undefined).catch(()=>undefined)
     await remote
@@ -139,21 +147,26 @@ function App() {
     setProfile(undefined)
     void restore()
   }
+  const retrySession=()=>{
+    setError(undefined)
+    setProfile(undefined)
+    void restore()
+  }
   return <LanguageContext.Provider value={language}>{invite?
     <InvitationFlow key={invite} token={invite} language={language} onLanguage={chooseLanguage}
       onExit={()=>{setInvite(null);void restore()}} onFinished={finishInvitation}/>:
     profile===undefined?<div className="standalone-loading"><Loading/></div>:
     profile===null?<Login error={error} onLogin={login} language={language} onLanguage={chooseLanguage}
-      mfa={mfa} onVerified={restore} onCancel={()=>void logout()}/>:
+      mfa={mfa} onVerified={restore} onRetrySession={retrySession} onCancel={()=>void logout()}/>:
     profile.role==='DRIVER'?<Courier key={profile.tenant_id+profile.user.id} profile={profile} language={language}
       onLanguage={chooseLanguage} onLogout={()=>void logout()} onTenant={()=>void restore()}/>:
     <Suspense fallback={<Loading/>}><Workspace key={profile.tenant_id} profile={profile} language={language} onLanguage={chooseLanguage}
       onLogout={()=>void logout()} onProfileChange={()=>void restore()}/></Suspense>}</LanguageContext.Provider>
 }
 
-function Login({error:initialError,onLogin,language,onLanguage,mfa,onVerified,onCancel}:{error:unknown;
+function Login({error:initialError,onLogin,language,onLanguage,mfa,onVerified,onRetrySession,onCancel}:{error:unknown;
   onLogin:(e:string,p:string)=>Promise<void>;language:Language;onLanguage:(x:Language)=>void;
-  mfa:AuthenticatorStep|null;onVerified:()=>Promise<void>;onCancel:()=>void}) {
+  mfa:AuthenticatorStep|null;onVerified:()=>Promise<void>;onRetrySession:()=>void;onCancel:()=>void}) {
   const {l}=useLanguage()
   const [busy,setBusy]=useState(false)
   const [error,setError]=useState<unknown>()
@@ -166,8 +179,13 @@ function Login({error:initialError,onLogin,language,onLanguage,mfa,onVerified,on
     const form=new FormData(e.currentTarget)
     void run(String(form.get('email')),String(form.get('password')))
   }
+  const retry=initialError instanceof ApiError&&['SESSION_UNAVAILABLE','REQUEST_TIMED_OUT'].includes(initialError.code)
   return <AccessLayout language={language} onLanguage={onLanguage}>
-        {mfa?<AuthenticatorPrompt key={mfa} step={mfa} onVerified={onVerified} onCancel={onCancel}/>:<>
+        {mfa?<AuthenticatorPrompt key={mfa} step={mfa} onVerified={onVerified} onCancel={onCancel}/>:retry?<>
+        <div className="login-copy"><h1 id="login-title">{l('Verifică sesiunea','Проверьте сеанс')}</h1></div>
+        <Failure error={initialError}/>
+        <button type="button" className="button primary" onClick={onRetrySession}>{l('Încearcă din nou','Повторить попытку')}</button>
+        </>:<>
         <div className="login-copy"><h1 id="login-title">{l('Intră în cont','Войти в систему')}</h1>
           <p>{l('Accesează livrările și rutele firmei tale.','Откройте доставки и маршруты вашей компании.')}</p>
         </div>

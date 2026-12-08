@@ -1,4 +1,5 @@
 import {useState,type FormEvent} from 'react'
+import {ChevronDown} from 'lucide-react'
 import {displayTime,money,post,useQuery} from './api'
 import {Badge,Dialog,Failure,Loading} from './components'
 import {label,useLanguage} from './i18n'
@@ -79,12 +80,20 @@ export function ReconciliationDialog({id,timezone,canChange,onClose,onSaved}:{id
       </div>
       {event.note&&<p className="notice">{event.note}</p>}
       {!terminal&&<form className="stack compact-stack" onSubmit={save}>
-        <label className="field">{l('Rezoluție','Решение')}<select value={decision} disabled={busy} onChange={e=>{setDecision(e.target.value);setConfirmResult(false)}}>
-          <option value="">{l('Alege rezoluția','Выберите решение')}</option>
-          {!event.disposition&&['DOCUMENTED','DUPLICATE','ESCALATED'].map(value=><option key={value} value={value}>{label(value,l)}</option>)}
-          {canApply&&<option value="APPLIED">{l('Aplică rezultatul verificat','Применить проверенный результат')}</option>}
-        </select></label>
-        {event.block_code&&<p className="hint">{label(event.block_code,l)}</p>}
+        <label className="field">{l('Rezoluție','Решение')}
+          <span className="select-with-chevron">
+            <select value={decision} disabled={busy} aria-describedby={event.block_code?'reconciliation-block':undefined}
+              onChange={e=>{setDecision(e.target.value);setConfirmResult(false)}}>
+              <option value="">{l('Alege rezoluția','Выберите решение')}</option>
+              {!event.disposition&&['DOCUMENTED','DUPLICATE','ESCALATED'].map(value=><option key={value} value={value}>{label(value,l)}</option>)}
+              {canApply&&<option value="APPLIED">{l('Aplică rezultatul verificat','Применить проверенный результат')}</option>}
+            </select>
+            <ChevronDown size={16} aria-hidden="true"/>
+          </span>
+        </label>
+        {event.block_code&&<p className="hint" id="reconciliation-block">{event.block_code==='PICKUP_REQUIRED'
+          ?l('Verifică și aplică mai întâi ridicarea.','Сначала проверьте и подтвердите забор отправления.')
+          :label(event.block_code,l)}</p>}
         {decision==='APPLIED'&&<>
           <label className="check"><input type="checkbox" checked={confirmResult} onChange={e=>setConfirmResult(e.target.checked)} disabled={busy}/>
             {l('Am verificat rezultatul raportat la această oprire.','Я проверил результат по этой остановке.')}</label>

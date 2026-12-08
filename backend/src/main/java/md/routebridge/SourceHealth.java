@@ -29,7 +29,7 @@ final class SourceHealth {
           where m.tenant_id=c.tenant_id and m.connection_id=c.id
           order by version desc limit 1
         ) m on true
-        where c.provider in ('BITRIX24','AMOCRM') and c.status<>'DISABLED'
+        where c.provider in ('BITRIX24','AMOCRM','KOMMO') and c.status<>'DISABLED'
         """;
 
     private final Db db;

@@ -1,11 +1,13 @@
 import {useState,type FormEvent} from 'react'
-import {Check} from 'lucide-react'
+import {Check,ChevronDown} from 'lucide-react'
 import {api,ApiError,useQuery} from './api'
 import {Failure,Loading,SectionTitle} from './components'
 import {useLanguage,type Language} from './i18n'
+import type {EvidencePolicy} from './types'
 import {CompanyDataPanels} from './CompanyDataPanels'
 
-type Settings={timezone:string;language:Language;allow_optional_omissions:boolean;require_current_crm:boolean;version:number}
+type Settings={timezone:string;language:Language;allow_optional_omissions:boolean;require_current_crm:boolean;
+  evidence_policy:EvidencePolicy;pickup_evidence_policy:EvidencePolicy|null;version:number}
 type Configuration={settings:Settings;timezones:string[]}
 
 export function CompanySettingsPage({revision,onReload,onSaved,owner,timezone}:{revision:number;onReload:()=>void;onSaved:()=>void;
@@ -16,6 +18,11 @@ export function CompanySettingsPage({revision,onReload,onSaved,owner,timezone}:{
   const [saved,setSaved]=useState(false)
   const [error,setError]=useState<unknown>()
   const values=configuration.data?.settings
+  const evidenceOptions=[
+    {value:'optional',label:l('Dovezi opționale','Подтверждения по желанию')},
+    {value:'signed_receipt',label:l('Confirmare semnată','Подписанное подтверждение')},
+    {value:'receipt_and_document',label:l('Confirmare semnată și act','Подпись и документ')},
+  ].map(({value,label})=><option key={value} value={value}>{label}</option>)
 
   async function save(event:FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -26,7 +33,8 @@ export function CompanySettingsPage({revision,onReload,onSaved,owner,timezone}:{
       await api<Settings>('/v1/company/settings',{method:'PUT',
         headers:{'Content-Type':'application/json','If-Match':String(values.version)},
         body:JSON.stringify({timezone:String(fields.get('timezone')).trim(),language:fields.get('language'),
-          allow_optional_omissions:fields.has('optional'),require_current_crm:fields.has('crm')})})
+          allow_optional_omissions:fields.has('optional'),require_current_crm:fields.has('crm'),
+          evidence_policy:fields.get('evidence'),pickup_evidence_policy:fields.get('pickupEvidence')||null})})
       setSaved(true)
       onSaved()
     }catch(error){setError(error)}finally{setBusy(false)}
@@ -69,6 +77,32 @@ export function CompanySettingsPage({revision,onReload,onSaved,owner,timezone}:{
                 'Расчёт доступен по импортированным доставкам. Публикация ждёт синхронизации настроенных источников CRM.')}</small>
             </span>
           </label>
+        </div>
+      </section>
+      <section className="panel">
+        <SectionTitle title={l('Dovezi la predare și ridicare','Подтверждения при доставке и заборе')}/>
+        <div className="panel-pad stack compact-stack">
+          <div className="form-grid">
+            <label className="field">{l('Predare către client','Доставка получателю')}
+              <span className="select-with-chevron">
+                <select name="evidence" defaultValue={values.evidence_policy||'optional'} aria-describedby="evidence-publication">
+                  {evidenceOptions}
+                </select>
+                <ChevronDown size={16} aria-hidden="true"/>
+              </span>
+            </label>
+            <label className="field">{l('Ridicare de la client','Забор у отправителя')}
+              <span className="select-with-chevron">
+                <select name="pickupEvidence" defaultValue={values.pickup_evidence_policy??''} aria-describedby="evidence-publication">
+                  <option value="">{l('Aceeași regulă ca la predare','Как при доставке')}</option>
+                  {evidenceOptions}
+                </select>
+                <ChevronDown size={16} aria-hidden="true"/>
+              </span>
+            </label>
+          </div>
+          <small id="evidence-publication">{l('Regulile se aplică rutelor publicate după salvare.',
+            'Правила действуют для маршрутов, опубликованных после сохранения.')}</small>
         </div>
       </section>
       <div className="company-settings-actions"><button className="button primary" disabled={busy||configuration.loading}>

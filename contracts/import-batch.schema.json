@@ -1,11 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://routebridge.local/schemas/import-batch-1.0",
-  "title": "RouteBridge import batch 1.0",
+  "$id": "https://routebridge.local/schemas/import-batch-1.1",
+  "title": "RouteBridge import batch 1.0 and 1.1",
   "type": "object",
   "required": ["schema_version", "items"],
   "properties": {
-    "schema_version": {"const": "1.0"},
+    "schema_version": {"enum": ["1.0", "1.1"]},
     "items": {"type": "array", "minItems": 1, "maxItems": 500, "items": {"$ref": "#/$defs/item"}}
   },
   "$defs": {
@@ -53,10 +53,58 @@
         "contact_name": {"type": ["string","null"], "maxLength": 150},
         "phone": {"type": ["string","null"], "maxLength": 48},
         "instructions": {"type": ["string","null"], "maxLength": 500},
+        "activity_type": {"enum": ["delivery", "pickup", "dropoff"], "default": "delivery"},
+        "pickup_delivery_key": {"type": "string", "minLength": 1, "maxLength": 120},
+        "order_number": {"type": ["string","null"], "maxLength": 150},
+        "source_url": {"type": ["string","null"], "pattern": "^https://[^?#]+$", "maxLength": 600},
+        "package_category": {"enum": ["standard", "oversized", null]},
+        "dimensions_mm": {"$ref": "#/$defs/dimensions"},
+        "recipient": {
+          "type": "object",
+          "properties": {
+            "name": {"type": ["string","null"], "maxLength": 150},
+            "phone": {"type": ["string","null"], "maxLength": 48},
+            "instructions": {"type": ["string","null"], "maxLength": 500},
+            "company": {"type": ["string","null"], "maxLength": 150},
+            "role": {"type": ["string","null"], "maxLength": 80}
+          }
+        },
+        "items": {"type": "array", "maxItems": 200, "items": {"$ref": "#/$defs/line"}},
         "tags": {"type":"array","maxItems":20,"items":{"type":"string","pattern":"^[a-z0-9_-]{1,50}$"}}
       },
       "if": {"properties": {"operation": {"const": "upsert"}}},
       "then": {"required": ["mode", "delivery_date", "address", "source_status"]}
+    },
+    "line": {
+      "type": "object",
+      "required": ["line_id", "name", "quantity", "unit"],
+      "properties": {
+        "line_id": {"type": "string", "minLength": 1, "maxLength": 150},
+        "sku": {"type": ["string","null"], "maxLength": 150},
+        "name": {"type": "string", "minLength": 1, "maxLength": 250},
+        "quantity": {"$ref": "#/$defs/decimal"},
+        "allocated_quantity": {"$ref": "#/$defs/decimal"},
+        "unit": {"type": "string", "minLength": 1, "maxLength": 30},
+        "package_count": {"type": ["integer","null"], "minimum": 0, "maximum": 1000000},
+        "weight_grams": {"type": ["integer","null"], "minimum": 0, "maximum": 2000000000},
+        "volume_cm3": {"type": ["integer","null"], "minimum": 0, "maximum": 2000000000},
+        "dimensions_mm": {"$ref": "#/$defs/dimensions"}
+      }
+    },
+    "decimal": {
+      "oneOf": [
+        {"type": "string", "pattern": "^[0-9]{1,12}([.][0-9]{1,6})?$"},
+        {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1000000000000, "multipleOf": 0.000001}
+      ]
+    },
+    "dimensions": {
+      "type": ["object","null"],
+      "required": ["length", "width", "height"],
+      "properties": {
+        "length": {"type": "integer", "minimum": 1, "maximum": 30000},
+        "width": {"type": "integer", "minimum": 1, "maximum": 30000},
+        "height": {"type": "integer", "minimum": 1, "maximum": 30000}
+      }
     },
     "clock": {"type":"string","pattern":"^(?:[01][0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9])?$"}
   }

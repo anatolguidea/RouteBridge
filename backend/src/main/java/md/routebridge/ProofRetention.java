@@ -7,6 +7,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -20,10 +21,14 @@ final class ProofRetention {
         tenant_id=? and uploaded_at is not null and retention_hold_at is null and erase_requested_at is null
         and uploaded_at<=statement_timestamp()-(cast(? as int)*interval '24 hours')
         """;
+    private static final String ERASURE_DUE="""
+        erase_requested_at is not null and erased_at is null and erase_retry_at<=statement_timestamp()
+        """;
     private final Db db;
     private final ProofStorage storage;
+    private final Crm crm;
 
-    ProofRetention(Db db,ProofStorage storage) { this.db=db;this.storage=storage; }
+    ProofRetention(Db db,ProofStorage storage,Crm crm) { this.db=db;this.storage=storage;this.crm=crm; }
 
     Map<String,Object> status(UUID tenant,Integer preview) {
         Map<String,Object> policy=db.one("""
@@ -68,15 +73,19 @@ final class ProofRetention {
                 if (actor!=null) throw Problem.conflict("PROOF_RETENTION_DISABLED");
                 return 0;
             }
-            int queued=db.run("""
+            var queued=db.rows("""
                 with batch as (select id from proof_intents where
                 """+ELIGIBLE+"""
                 order by uploaded_at,id limit 200)
                 update proof_intents p set erase_requested_at=statement_timestamp(),erase_retry_at=statement_timestamp()
                 from batch b where p.tenant_id=? and p.id=b.id
-                """,tenant,days,tenant);
-            if (queued>0) db.audit(tenant,actor,"PROOF_RETENTION_QUEUED",tenant,Map.of("proofs",queued,"days",days));
-            return queued;
+                returning p.id
+                """,tenant,days,tenant).stream().map(row->(UUID)row.get("id")).toList();
+            if (!queued.isEmpty()) {
+                crm.evidenceChanged(tenant,queued);
+                db.audit(tenant,actor,"PROOF_RETENTION_QUEUED",tenant,Map.of("proofs",queued.size(),"days",days));
+            }
+            return queued.size();
         });
     }
 
@@ -108,6 +117,7 @@ final class ProofRetention {
                 where tenant_id=? and id=?
                 """,actor.tenant(),id);
             db.audit(actor.tenant(),actor.user(),"PROOF_ERASURE_REQUESTED",id,Map.of("reason",reason));
+            crm.evidenceChanged(actor.tenant(),List.of(id));
             return null;
         });
     }
@@ -131,15 +141,34 @@ final class ProofRetention {
 
     @Scheduled(fixedDelayString="${RB_PROOF_ERASE_DELAY_MS:15000}")
     void erasePending() {
-        db.tx(()->{
-            var batch=db.rows("""
-                select tenant_id,id from proof_intents
-                where erase_requested_at is not null and erased_at is null and erase_retry_at<=statement_timestamp()
-                order by erase_retry_at,tenant_id,id limit 50 for update skip locked
-                """);
-            for (var proof:batch) erase((UUID)proof.get("tenant_id"),(UUID)proof.get("id"));
-            return null;
-        });
+        var batches=db.rows("""
+            select tenant_id,count(*) total from (
+                select tenant_id from proof_intents where
+                """+ERASURE_DUE+"""
+                order by erase_retry_at,tenant_id,id limit 50
+            ) due group by tenant_id order by tenant_id
+            """);
+        for (var batch:batches) {
+            UUID tenant=(UUID)batch.get("tenant_id");
+            int limit=((Number)batch.get("total")).intValue();
+            try {
+                db.locked(tenant,()->{
+                    var proofs=db.rows("""
+                        select id from proof_intents where tenant_id=? and
+                        """+ERASURE_DUE+"""
+                        order by erase_retry_at,id limit ? for update skip locked
+                        """,tenant,limit).stream().map(row->(UUID)row.get("id")).toList();
+                    if (!proofs.isEmpty()) {
+                        // A recovery replay can enqueue erasures without going through the API.
+                        crm.evidenceChanged(tenant,proofs);
+                        for (UUID id:proofs) erase(tenant,id);
+                    }
+                    return null;
+                });
+            } catch (RuntimeException error) {
+                LOG.warn("Proof erasure batch failed tenant={} type={}",tenant,error.getClass().getSimpleName());
+            }
+        }
     }
 
     private void erase(UUID tenant,UUID id) {
@@ -153,7 +182,7 @@ final class ProofRetention {
             return;
         }
         db.run("""
-            update proof_intents set erased_at=clock_timestamp(),erase_retry_at=null,sha256=null,signer_first_name=null,signer_last_name=null
+            update proof_intents set erased_at=clock_timestamp(),erase_retry_at=null,sha256=null,signer_first_name=null,signer_last_name=null,signer_role=null
             where tenant_id=? and id=?
             """,tenant,id);
         db.audit(tenant,null,"PROOF_ERASED",id,Map.of());

@@ -1,4 +1,4 @@
-import {useEffect,useId,useRef,type ReactNode} from 'react'
+import {useId,useLayoutEffect,useRef,type ReactNode} from 'react'
 import {AlertCircle,Box,X} from 'lucide-react'
 import {describe,label,useLanguage} from './i18n'
 
@@ -24,7 +24,7 @@ export function Dialog({title,onClose,children,wide=false,variant}:{title:string
   const ref=useRef<HTMLDialogElement>(null)
   const titleId=useId()
   const {l}=useLanguage()
-  useEffect(()=>{
+  useLayoutEffect(()=>{
     const dialog=ref.current
     if (!dialog) return
     if (!dialog.open) dialog.showModal()

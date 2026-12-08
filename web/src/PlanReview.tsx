@@ -58,10 +58,11 @@ export function PlanReview({plan,names,labels,timezone}:{plan:Plan;names:Map<str
         const input=stops.get(visit.id)
         return input?[{visit,input}]:[]
       })
-      const fullLoad=visits.reduce((sum,{input})=>sum+input.grams,0)
-      const volumeKnown=visits.length===route.stops.length&&visits.every(({input})=>input.volume_cm3!=null)
-      const fullVolume=volumeKnown?visits.reduce((sum,{input})=>sum+(input.volume_cm3??0),0):null
-      let remaining=fullLoad
+    const loaded=visits.filter(({input})=>!input.activity_type)
+    const departureWeight=loaded.reduce((sum,{input})=>sum+input.grams,0)
+    const volumeKnown=visits.length===route.stops.length&&loaded.every(({input})=>input.volume_cm3!=null)
+    const departureVolume=volumeKnown?loaded.reduce((sum,{input})=>sum+(input.volume_cm3??0),0):null
+    let remaining=departureWeight
       return <section className="panel plan-route-review" key={route.vehicle}>
         <SectionTitle title={names.get(route.vehicle)||l('Rută','Маршрут')}
           subtitle={time(route.start)+'–'+time(route.end)+' · '+duration(route.duration_seconds)}>
@@ -70,8 +71,8 @@ export function PlanReview({plan,names,labels,timezone}:{plan:Plan;names:Map<str
         </SectionTitle>
         <dl className="plan-route-details">
           <div><dt>{l('Încărcătură la plecare','Груз при выезде')}</dt>
-            <dd>{vehicle?kilograms(fullLoad)+' / '+weight(vehicle.capacity_grams):weight(fullLoad)}</dd></div>
-          <div><dt>{l('Volum','Объём')}</dt><dd>{fullVolume===null?l('Necunoscut','Не указан'):volume(fullVolume)}
+            <dd>{vehicle?kilograms(departureWeight)+' / '+weight(vehicle.capacity_grams):weight(departureWeight)}</dd></div>
+          <div><dt>{l('Volum la plecare','Объём при выезде')}</dt><dd>{departureVolume===null?l('Necunoscut','Не указан'):volume(departureVolume)}
             {vehicle?.capacity_cm3!=null&&' / '+volume(vehicle.capacity_cm3)}</dd></div>
           <div><dt>{l('Încărcare la depozit','Погрузка на складе')}</dt><dd>{duration(vehicle?.loading_seconds??plan.snapshot.depot.loading_seconds)}</dd></div>
           <div><dt>{l('Distanță','Расстояние')}</dt><dd>{distance(route.distance_meters)}</dd></div>
@@ -80,7 +81,7 @@ export function PlanReview({plan,names,labels,timezone}:{plan:Plan;names:Map<str
         </dl>
         <ol className="plan-stop-list">
           {visits.map(({visit,input},position)=>{
-            remaining-=input.grams
+            remaining+=(input.activity_type==='pickup'?1:-1)*input.grams
             const reference=labels.get(visit.id)
             const endsInWindow=reference?.window_rule==='service_end'
             const windowEnd=input.latest+(endsInWindow?input.service_seconds:0)
@@ -105,8 +106,12 @@ export function PlanReview({plan,names,labels,timezone}:{plan:Plan;names:Map<str
       </section>
     })}
     {!!unassigned.length&&<section className="panel"><SectionTitle title={l('Opriri nealocate','Неназначенные остановки')}/>
-      <ul className="plain-list">{unassigned.map(item=><li key={item.id}>
-        <strong>{labels.get(item.id)?.external_id||item.id}</strong><span>{label(item.reason,l)}</span></li>)}</ul>
+      <ul className="plain-list plan-unassigned">{unassigned.map(item=>{
+        const activity=stops.get(item.id)?.activity_type
+        const kind=activity==='pickup'?l('Ridicare','Забор'):activity==='dropoff'?l('Predare','Доставка'):null
+        return <li key={item.id}><div className="plan-stop-address"><strong>{labels.get(item.id)?.external_id||item.id}</strong>
+          {kind&&<small>{kind}</small>}</div><span>{label(item.reason,l)}</span></li>
+      })}</ul>
     </section>}
   </>
 }

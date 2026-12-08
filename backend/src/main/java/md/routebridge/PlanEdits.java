@@ -28,25 +28,24 @@ final class PlanEdits {
         Operations.checkVersion(plan.get("draft_revision"),version);
         checkEditable(plan);
         var snapshot=(ObjectNode)db.read(plan.get("snapshot"));
-        planning.requireCurrentSettings(a.tenant(),snapshot);
         var matrix=(ObjectNode)db.read(plan.get("matrix"));
         var prior=db.read(plan.get("solution"));
-        if (planning.routingChanged(snapshot,prior)) throw Problem.conflict("PLAN_ROUTING_CHANGED");
-        snapshot.setAll(matrix);
-        var result=DraftRoutes.build(db,snapshot,edits).put("edited",true)
+        planning.requireCurrentDraftInputs(a.tenant(),snapshot,prior);
+        ObjectNode problem=snapshot.deepCopy();
+        problem.setAll(matrix);
+        var result=planning.manualSolution(snapshot,problem,matrix,edits,()->true).put("edited",true)
             .put("solver_version",prior.path("solver_version").asText()).put("solver_ms",prior.path("solver_ms").asLong())
             .put("matrix_ms",prior.path("matrix_ms").asLong());
-        PlanValidator.verify(snapshot,result);
+        if (prior.has("proposal_timings")) result.set("proposal_timings",prior.get("proposal_timings"));
         var routes=result.path("routes");
-        var stops=PlanValidator.byId(snapshot.path("stops"));
-        for (var route:routes) planning.addGeometry((ObjectNode)route,snapshot.path("depot"),stops,result.path("matrix_version").asText());
         db.locked(a.tenant(),()->{
             var current=plan(a.tenant(),id);
             Operations.checkVersion(current.get("draft_revision"),version);
             checkEditable(current);
-            planning.requireCurrentSettings(a.tenant(),snapshot);
-            db.run("update planning_jobs set draft_revision=draft_revision+1,solution=cast(? as jsonb) where tenant_id=? and id=?",
-                db.write(result),a.tenant(),id);
+            planning.requireCurrentDraftInputs(a.tenant(),snapshot,result);
+            db.run("""
+                update planning_jobs set draft_revision=draft_revision+1,solution=cast(? as jsonb),matrix=cast(? as jsonb) where tenant_id=? and id=?
+                """,db.write(result),db.write(matrix),a.tenant(),id);
             db.run("update jobs set result=cast(? as jsonb),updated_at=now() where tenant_id=? and id=?",db.write(result),a.tenant(),id);
             db.audit(a.tenant(),a.user(),"PLAN_DRAFT_EDITED",id,Map.of("routes",routes.size()));
             return null;

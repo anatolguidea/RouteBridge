@@ -1,18 +1,28 @@
-import {lazy,Suspense,useEffect,useMemo,useState} from 'react'
+import {lazy,Suspense,useEffect,useMemo,useRef,useState} from 'react'
 import {CalendarClock,Check,ChevronRight,Clock3,MapPin,Route as RouteIcon,Truck} from 'lucide-react'
 import {api,ApiError,displayTime,post,useQuery} from './api'
 import {Badge,Dialog,Empty,Failure,formatNumber,Loading,SectionTitle} from './components'
 import {label,useLanguage} from './i18n'
-import type {Accepted,Delivery,Fleet,Plan,PlanningInputs,PlanStopLabel,Profile,RouteReplacement} from './types'
+import type {ShiftLabel,Accepted,Delivery,Fleet,Plan,PlanningInputs,PlanStopLabel,Profile,RouteReplacement} from './types'
 import type {MapItem} from './MapView'
-import {DraftOrder,type ManualRoute} from './DraftOrder'
+import {DraftOrder,type DraftOrderData,type ManualRoute} from './DraftOrder'
 import {PlanReview} from './PlanReview'
 import {ROUTE_COLORS as COLORS} from './cartography'
+function shiftLabel(shift:ShiftLabel) {
+  const time=shift.start_time&&shift.end_time?shift.start_time.slice(0,5)+'–'+shift.end_time.slice(0,5):''
+  return [shift.vehicle_name,shift.driver_name,shift.round_label,time].filter(Boolean).join(' · ')
+}
+
 const MapView=lazy(()=>import('./MapView'))
 type PlanHistoryItem={id:string;state:string;published_at:string|null;created_at:string;outcome:string|null;replaces_route_id:string|null}
+type Editor={mode:'manual';depotId:string;inputsToken:string;data:DraftOrderData}|{mode:'edit';planId:string;revision:number;data:DraftOrderData}
 
 function backlogConflict(error:unknown) {
   return error instanceof ApiError&&['NEW_DELIVERIES_IN_BACKLOG','PLAN_BACKLOG_CHANGED'].includes(error.code)
+}
+
+function inputsChanged(changes:Plan['changes']) {
+  return !!(changes?.settings_changed||changes?.fleet_changed||changes?.route_changed||changes?.routing_changed||changes?.changed_deliveries.length)
 }
 
 export function Planning({date,revision,profile,crmBlocked,replacement,onOpenDispatch,onPublished}:{date:string;revision:number;profile:Profile;
@@ -37,12 +47,13 @@ export function Planning({date,revision,profile,crmBlocked,replacement,onOpenDis
   const [busy,setBusy]=useState(false)
   const [error,setError]=useState<unknown>()
   const [poll,setPoll]=useState(0)
-  const [startKey,setStartKey]=useState(()=>crypto.randomUUID())
+  const started=useRef<{fingerprint:string;key:string}|undefined>(undefined)
   const [timeKey,setTimeKey]=useState(()=>crypto.randomUUID())
-  const [editing,setEditing]=useState<'manual'|'edit'|null>(null)
+  const [editing,setEditing]=useState<Editor|null>(null)
   const [mapMode,setMapMode]=useState<'pins'|'routes'|'both'>('both')
   const [publishKey,setPublishKey]=useState(()=>crypto.randomUUID())
   const depots=inputs.data?.depots||[]
+  const inputsToken=inputs.data?.inputs_token
   const depot=depots.find(d=>d.id===chosenDepot)?.id||depots[0]?.id||''
   const ready=inputs.data?.stops||[]
   const shifts=inputs.data?.shifts||[]
@@ -65,18 +76,29 @@ export function Planning({date,revision,profile,crmBlocked,replacement,onOpenDis
     setJob(id);setPoll(n=>n+1);setError(undefined);setApprovedBacklog(null);setOptional(false);setUnloaded(false)
     setPublishKey(crypto.randomUUID());setMapMode('both')
   }
-  async function createProposal(key:string,manual?:ManualRoute[]) {
-    if(!depot)return
-    setError(undefined)
-    const result=await post<Accepted>('/v1/planning-jobs',{date,depot_id:depot,
+  function proposal(depotId:string,token:string,manual?:ManualRoute[]) {
+    return {date,depot_id:depotId,inputs_token:token,
       ...(manual?{manual_routes:manual}:{search_budget_seconds:budget,locks}),
-      ...(replacement&&{replacement:{route_id:replacement.route_id,route_version:replacement.route_version}})},key)
-    showPlan(result.job_id);setLocal(n=>n+1);setStartKey(crypto.randomUUID())
+      ...(replacement&&{replacement:{route_id:replacement.route_id,route_version:replacement.route_version}})}
+  }
+  async function createProposal(body:ReturnType<typeof proposal>,key:string) {
+    setError(undefined)
+    try {
+      const result=await post<Accepted>('/v1/planning-jobs',body,key)
+      showPlan(result.job_id);setLocal(n=>n+1);started.current=undefined
+    }catch(cause){
+      if(cause instanceof ApiError&&cause.status===409)setLocal(n=>n+1)
+      throw cause
+    }
   }
   const start=async()=>{
+    if(!depot||!inputsToken)return
+    const body=proposal(depot,inputsToken)
+    const fingerprint=JSON.stringify(body)
+    if(started.current?.fingerprint!==fingerprint)started.current={fingerprint,key:crypto.randomUUID()}
     setBusy(true);setError(undefined)
-    try {await createProposal(startKey)}
-    catch(e){setError(e);setLocal(n=>n+1)}finally{setBusy(false)}
+    try {await createProposal(body,started.current.key)}
+    catch(e){setError(e)}finally{setBusy(false)}
   }
   async function publish() {
     if(!chosenJob)return
@@ -154,8 +176,7 @@ export function Planning({date,revision,profile,crmBlocked,replacement,onOpenDis
   const changes=job.data?.changes
   const leaveNew=approvedBacklog!==null&&approvedBacklog===changes?.backlog_hash
   const reviewBacklog=backlogConflict(error)
-  const stale=!!(changes?.settings_changed||changes?.fleet_changed||changes?.route_changed||
-    changes?.routing_changed||changes?.changed_deliveries.length)
+  const stale=inputsChanged(changes)
   const routeChanges=inputs.data?.replacement?.changes||[]
   const blockers=routeChanges.some(item=>item.state==='blocked')
   const preparedReplacement=job.data?.snapshot.replacement
@@ -169,13 +190,53 @@ export function Planning({date,revision,profile,crmBlocked,replacement,onOpenDis
     progress=label(state==='FAILED'?'PLAN_FAILED':'PLAN_CANCELLED',l)
   }
   const feasible=!!result?.routes.length&&['FEASIBLE','FEASIBLE_TIME_LIMIT'].includes(result.status)
-  const shiftNames=new Map((legacyFleet.data?.shifts||shifts).map(x=>[x.id,x.vehicle_name+' · '+x.driver_name]))
-  Object.entries(job.data?.snapshot.review?.shifts||{}).forEach(([id,shift])=>shiftNames.set(id,shift.vehicle_name+' · '+shift.driver_name))
+  const shiftNames=new Map((legacyFleet.data?.shifts||shifts).map(x=>[x.id,shiftLabel(x)]))
+  Object.entries(job.data?.snapshot.review?.shifts||{}).forEach(([id,shift])=>shiftNames.set(id,shiftLabel(shift)))
   const stopLimit=inputs.data?.max_stops??200
   const shiftLimit=inputs.data?.max_shifts??10
   const limitCode=stopCount>stopLimit?'STOP_LIMIT_200':shiftCount>shiftLimit?'VEHICLE_LIMIT_10':null
   const unavailableLocks=Object.entries(locks).filter(([stop,shift])=>!ready.some(row=>row.id===stop)||!shifts.some(row=>row.id===shift))
-  const changeStart=()=>setStartKey(crypto.randomUUID())
+  const canStart=!!inputsToken&&!inputs.loading&&!inputs.error&&!busy&&!running&&!!depot&&!!stopCount&&!!shiftCount&&!limitCode&&!blockers
+  function openManual() {
+    if(!inputsToken)return
+    setEditing({mode:'manual',depotId:depot,inputsToken,data:{shifts:shifts.map(shift=>({id:shift.id,name:shiftLabel(shift)})),
+      stops:ready.map(stop=>({...stop,required:!inputs.data?.allow_optional_omissions||stop.required}))}})
+  }
+  function openDraft(plan:Plan) {
+    const review=plan.snapshot.review
+    setEditing({mode:'edit',planId:plan.id,revision:plan.draft_revision,data:{
+      shifts:plan.snapshot.vehicles.map(shift=>{
+        const entry=review?.shifts?.[shift.id]
+        return {id:shift.id,name:entry?shiftLabel(entry):shiftNames.get(shift.id)||shift.id}
+      }),
+      stops:plan.snapshot.stops.map(stop=>{
+        const entry=review?.stops?.[stop.id]||known.get(stop.id)
+        return {id:stop.id,required:stop.required,external_id:entry?.external_id||stop.id,raw_text:entry?.raw_text}
+      }),
+      initial:plan.result?.routes.map(route=>({vehicle:route.vehicle,stop_ids:route.stops.map(stop=>stop.id)})),
+    }})
+  }
+  async function openLatestDraft(planId:string) {
+    const latest=await api<Plan>('/v1/planning-jobs/'+planId)
+    setPoll(n=>n+1)
+    if(latest.state!=='DONE'||latest.published_at||!latest.result?.routes.length)throw new ApiError(409,'PLAN_NOT_EDITABLE')
+    if(inputsChanged(latest.changes))throw new ApiError(409,'PLAN_STALE')
+    openDraft(latest)
+  }
+  async function saveDraft(editor:Editor,routes:ManualRoute[],key:string) {
+    if(editor.mode==='manual')await createProposal(proposal(editor.depotId,editor.inputsToken,routes),key)
+    else {
+      try {
+        await api('/v1/plans/'+editor.planId+'/draft',{method:'PUT',
+          headers:{'If-Match':String(editor.revision),'Content-Type':'application/json'},body:JSON.stringify({routes})})
+      }catch(cause){
+        if(cause instanceof ApiError&&[409,412].includes(cause.status))setPoll(n=>n+1)
+        throw cause
+      }
+      setPublishKey(crypto.randomUUID());setPoll(n=>n+1)
+    }
+    setEditing(null)
+  }
   return <div className="stack">
     <Failure error={(reviewBacklog?undefined:error)||job.error||inputs.error}/>
     <div className="dashboard-grid planning-grid">
@@ -200,7 +261,7 @@ export function Planning({date,revision,profile,crmBlocked,replacement,onOpenDis
               {timing?l('Renunță la măsurare','Отменить замер'):l('Începe măsurarea','Начать замер')}
             </button>
           </div>}
-          <label className="field">{l('Depozit','Склад')}<select value={depot} onChange={e=>{setDepot(e.target.value);changeStart()}}>
+          <label className="field">{l('Depozit','Склад')}<select value={depot} onChange={e=>setDepot(e.target.value)}>
             <option value="">{l('Selectează depozitul','Выберите склад')}</option>
             {depots.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}
           </select></label>
@@ -213,22 +274,21 @@ export function Planning({date,revision,profile,crmBlocked,replacement,onOpenDis
           </li>)}</ul>}
           {!!unavailableLocks.length&&inputs.data&&<button className="button secondary" onClick={()=>{
             setLocks(Object.fromEntries(Object.entries(locks).filter(([id])=>!unavailableLocks.some(([missing])=>missing===id))))
-            changeStart()
           }}>{l('Elimină fixările indisponibile','Удалить недоступные назначения')}</button>}
-          <label className="field">{l('Buget solver','Лимит решателя')}<select value={budget} onChange={e=>{setBudget(Number(e.target.value));changeStart()}}>
+          <label className="field">{l('Buget solver','Лимит решателя')}<select value={budget} onChange={e=>setBudget(Number(e.target.value))}>
             <option value="5">5 s</option><option value="15">15 s</option><option value="30">30 s</option><option value="60">60 s</option>
           </select></label>
           {!!ready.length&&!!shifts.length&&!limitCode&&<details className="locks"><summary>{l('Fixează opriri pe o tură','Закрепить остановки за сменой')}</summary>
             {ready.map(item=><label className="field" key={item.id}>{item.external_id}
               <select value={locks[item.id]||''} onChange={e=>{const value=e.target.value;setLocks(old=>{
-                const next={...old};if(value)next[item.id]=value;else delete next[item.id];return next});changeStart()}}>
+                const next={...old};if(value)next[item.id]=value;else delete next[item.id];return next})}}>
                 <option value="">{l('Orice tură compatibilă','Любая подходящая смена')}</option>
-                {shifts.map(s=><option key={s.id} value={s.id}>{s.vehicle_name+' · '+s.driver_name}</option>)}</select></label>)}</details>}
+                {shifts.map(s=><option key={s.id} value={s.id}>{shiftLabel(s)}</option>)}</select></label>)}</details>}
           <button className="button primary" onClick={()=>void start()}
-            disabled={busy||running||!depot||!stopCount||!shiftCount||!!limitCode||blockers||!!unavailableLocks.length}>
+            disabled={!canStart||!!unavailableLocks.length}>
             <RouteIcon size={18}/>{l('Calculează planul','Рассчитать план')}</button>
-          <button className="button secondary" type="button" onClick={()=>setEditing('manual')}
-            disabled={busy||running||!depot||!stopCount||!shiftCount||!!limitCode||blockers}>
+          <button className="button secondary" type="button" onClick={openManual}
+            disabled={!canStart}>
             {l('Formează rutele manual','Составить маршруты вручную')}</button>
           <div role="status" aria-live="polite" aria-atomic="true" hidden={!progress}>
             {progress&&<div className={'notice planning-progress'+(state==='FAILED'?' error':failure?' warn':'')}>
@@ -248,8 +308,9 @@ export function Planning({date,revision,profile,crmBlocked,replacement,onOpenDis
           {feasible&&!!result?.unassigned.length&&<label className="check"><input type="checkbox" checked={optional}
             onChange={e=>{setOptional(e.target.checked);setPublishKey(crypto.randomUUID())}}/>
             {l('Aprob omiterea opririlor opționale','Разрешить пропуск необязательных остановок')}</label>}
-          {feasible&&state==='DONE'&&!job.data?.published_at&&<button className="button secondary" disabled={stale}
-            onClick={()=>setEditing('edit')}>{l('Editează opririle','Изменить остановки')}</button>}
+          {job.data&&feasible&&state==='DONE'&&!job.data.published_at&&<button className="button secondary"
+            disabled={stale||busy||job.loading||!!job.error} onClick={()=>job.data&&openDraft(job.data)}>
+            {l('Editează opririle','Изменить остановки')}</button>}
           {preparedReplacement&&feasible&&state==='DONE'&&!job.data?.published_at&&<label className="check">
             <input type="checkbox" checked={unloaded} onChange={e=>{setUnloaded(e.target.checked);setPublishKey(crypto.randomUUID())}}/>
             {l('Confirm că marfa rutei vechi a rămas neîncărcată.','Подтверждаю, что груз прежнего маршрута ещё не загружен.')}
@@ -296,19 +357,8 @@ export function Planning({date,revision,profile,crmBlocked,replacement,onOpenDis
       })}</ul>
         :history.loading?<Loading/>:<Empty>{l('Niciun calcul pentru ziua aleasă.','На этот день расчётов нет.')}</Empty>}
     </section>
-    {editing==='manual'&&<DraftOrder shifts={shifts.map(shift=>({id:shift.id,name:shift.vehicle_name+' · '+shift.driver_name}))}
-      stops={ready.map(stop=>({...stop,required:!inputs.data?.allow_optional_omissions||stop.required}))} onClose={()=>setEditing(null)}
-      onSubmit={async(routes,key)=>{await createProposal(key,routes);setEditing(null)}}/>}
-    {editing==='edit'&&job.data&&<DraftOrder shifts={job.data.snapshot.vehicles.map(shift=>({id:shift.id,name:shiftNames.get(shift.id)||shift.id}))}
-      stops={job.data.snapshot.stops.map(stop=>({id:stop.id,required:stop.required,external_id:known.get(stop.id)?.external_id||stop.id,
-        raw_text:known.get(stop.id)?.raw_text}))}
-      initial={job.data.result?.routes.map(route=>({vehicle:route.vehicle,stop_ids:route.stops.map(stop=>stop.id)}))}
-      onClose={()=>setEditing(null)} onSubmit={async routes=>{
-        const plan=job.data
-        if(!plan)return
-        await api('/v1/plans/'+plan.id+'/draft',{method:'PUT',headers:{'If-Match':String(plan.draft_revision),'Content-Type':'application/json'},
-          body:JSON.stringify({routes})})
-        setEditing(null);setPublishKey(crypto.randomUUID());setPoll(n=>n+1)
-      }}/>}
+    {editing&&<DraftOrder key={editing.mode==='edit'?`${editing.planId}/${editing.revision}`:'manual'} {...editing.data}
+      onClose={()=>setEditing(null)} onSubmit={(routes,key)=>saveDraft(editing,routes,key)}
+      onOpenLatest={editing.mode==='edit'?()=>openLatestDraft(editing.planId):undefined}/>}
   </div>
 }

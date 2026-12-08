@@ -13,6 +13,7 @@ final class CrmBudget {
     private static final int AMO_ACCOUNT_INTERVAL_MS=34;
     private static final int AMO_INTEGRATION_INTERVAL_MS=200;
     private static final int AMO_UNKNOWN_INTERVAL_MS=1000;
+    private static final int KOMMO_EGRESS_INTERVAL_MS=170;
 
     record Gate(String key,int intervalMs) {}
     record Request(Gate portal,Gate integration,Gate method) {
@@ -37,6 +38,10 @@ final class CrmBudget {
             // The REST path contains the webhook. Only its hash is stored.
             return new Request(new Gate(portal,BITRIX_INTERVAL_MS),null,
                 new Gate("method:"+Db.sha(host+path),0));
+        }
+        if ("KOMMO".equals(provider)) {
+            return new Request(new Gate(portal,KOMMO_EGRESS_INTERVAL_MS),
+                new Gate("integration:KOMMO:egress",KOMMO_EGRESS_INTERVAL_MS),null);
         }
         var integration=integrationId==null||integrationId.isBlank()
             ? new Gate("integration:AMOCRM:unknown",AMO_UNKNOWN_INTERVAL_MS)

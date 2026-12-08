@@ -31,8 +31,12 @@ final class PlanComparison {
     Map<String,Object> compare(Principal p,HttpServletRequest req,@RequestParam UUID baseline,@RequestParam UUID proposal) {
         var actor=reporter(p,req);
         if (baseline.equals(proposal)) throw Problem.bad("SELECT_DISTINCT_PLANS");
-        var origin=plan(actor.tenant(),baseline);
-        var target=plan(actor.tenant(),proposal);
+        return db.snapshot(()->compare(actor.tenant(),baseline,proposal));
+    }
+
+    private Map<String,Object> compare(UUID tenant,UUID baseline,UUID proposal) {
+        var origin=plan(tenant,baseline);
+        var target=plan(tenant,proposal);
         for (String key:List.of("date","depot","stops","vehicles","timezone","ruleset_version")) {
             if (!origin.snapshot.path(key).equals(target.snapshot.path(key)))
                 throw Problem.conflict("PLANS_NOT_COMPARABLE");

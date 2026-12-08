@@ -32,7 +32,9 @@ final class Operations {
         @RequestParam String date,@RequestParam(required=false) String cursor,@RequestParam(required=false) String status,
         @RequestParam(name="execution_state",required=false) String execution,
         @RequestParam(name="source_id",required=false) UUID source,
+        @RequestParam(required=false) String stage,
         @RequestParam(required=false) String size,
+        @RequestParam(required=false) String bulk,
         @RequestParam(name="size_threshold_grams",defaultValue="30000") long sizeThreshold,
         @RequestParam(defaultValue="100") int limit) {
         var a=operator(p,req);
@@ -40,27 +42,41 @@ final class Operations {
         UUID after=cursor==null?new UUID(0,0):decodeCursor(cursor,day);
         if (limit<1 || limit>200) throw Problem.bad("INVALID_PAGE_SIZE");
         if (status!=null && !Set.of("ready","blocked","cancelled","excluded").contains(status)) throw Problem.bad("INVALID_FILTER");
-        if (execution!=null && !Set.of("pending","in_progress","delivered","failed","rescheduled").contains(execution))
+        if (execution!=null && !Set.of("pending","in_progress","delivered","picked_up","failed","rescheduled").contains(execution))
             throw Problem.bad("INVALID_FILTER");
         if (size!=null && !Set.of("small","large","unknown").contains(size) || sizeThreshold<1 || sizeThreshold>10_000_000)
             throw Problem.bad("INVALID_FILTER");
+        if (stage!=null && !Set.of("ready","blocked","excluded","cancelled","allocated","accepted","loaded",
+            "en_route","at_stop","awaiting_pickup","pickup_ready","picked_up","delivered","failed","rescheduled").contains(stage)) throw Problem.bad("INVALID_FILTER");
+        if (bulk!=null && !Set.of("oversized","standard","unknown").contains(bulk)) throw Problem.bad("INVALID_FILTER");
         var rows=db.rows("""
             select d.id,d.version,o.external_id,d.delivery_key,d.delivery_date,d.source_primary_id,
-              case when d.source_primary_id is null then d.eligibility_state else 'excluded' end eligibility_state,d.execution_state,
-              d.source_status,d.contact_name,d.phone,d.weight_grams,d.volume_cm3,d.cod_minor,d.currency,d.window_start,
+              case when d.source_primary_id is null then d.eligibility_state else 'excluded' end eligibility_state,case when op.stage in ('loaded','en_route','at_stop') then 'in_progress' else d.execution_state end execution_state,
+              op.stage,op.custody,d.source_status,d.contact_name,d.phone,d.weight_grams,d.volume_cm3,d.cod_minor,d.currency,d.window_start,
               d.window_end,d.issues,d.exception,d.required,d.updated_at,a.raw_text,a.state address_state,
-              a.components,ST_Y(a.point) lat,ST_X(a.point) lon,c.name source,
+              a.components,ST_Y(a.point) lat,ST_X(a.point) lon,c.name source,g.bulk_class,
               exists(select 1 from route_stops s where s.tenant_id=d.tenant_id and s.delivery_id=d.id and s.active) allocated
             from deliveries d join addresses a on (a.tenant_id,a.id)=(d.tenant_id,d.address_id)
+              join delivery_operation op on (op.tenant_id,op.id)=(d.tenant_id,d.id)
               join orders o on (o.tenant_id,o.id)=(d.tenant_id,d.order_id)
               join connections c on (c.tenant_id,c.id)=(o.tenant_id,o.connection_id)
+              cross join lateral (select case
+                when d.commercial->>'package_category'='oversized' or d.volume_cm3>=100000
+                  or greatest((d.commercial#>>'{dimensions_mm,length}')::int,(d.commercial#>>'{dimensions_mm,width}')::int,
+                              (d.commercial#>>'{dimensions_mm,height}')::int)>=1200 then 'oversized'
+                when d.commercial->>'package_category'='standard'
+                  or (d.volume_cm3 is not null and d.commercial->'dimensions_mm' is not null) then 'standard'
+                else 'unknown' end bulk_class) g
             where d.tenant_id=? and d.delivery_date=? and d.id>? and (cast(? as text) is null or
               (case when d.source_primary_id is null then d.eligibility_state else 'excluded' end)=?)
-              and (cast(? as text) is null or d.execution_state=?) and (cast(? as uuid) is null or c.id=?)
+              and (cast(? as text) is null or (case when op.stage in ('loaded','en_route','at_stop') then 'in_progress'
+                    else d.execution_state end)=?) and (cast(? as uuid) is null or c.id=?)
+              and (cast(? as text) is null or op.stage=?)
               and case cast(? as text) when 'small' then d.weight_grams<=? when 'large' then d.weight_grams>?
                     when 'unknown' then d.weight_grams is null else true end
+              and (cast(? as text) is null or g.bulk_class=?)
             order by d.id limit ?
-            """,a.tenant(),day,after,status,status,execution,execution,source,source,size,sizeThreshold,sizeThreshold,limit+1);
+            """,a.tenant(),day,after,status,status,execution,execution,source,source,stage,stage,size,sizeThreshold,sizeThreshold,bulk,bulk,limit+1);
         boolean more=rows.size()>limit;
         var visible=rows.subList(0,Math.min(limit,rows.size()));
         visible.forEach(row->{row.put("issues",db.read(row.get("issues")));row.put("components",db.read(row.get("components")));});
@@ -185,7 +201,7 @@ final class Operations {
             where d.tenant_id=? order by d.name
             """,t);
         for (var list:List.of(vehicles,drivers)) list.forEach(row->row.put("tags",db.read(row.get("tags"))));
-        return Map.of("vehicles",vehicles,"drivers",drivers,
+        return Map.of("vehicles",vehicles,"drivers",drivers,"routing_profiles",roads.profileOptions(),
             "depots",db.rows("""
                 select id,name,address,loading_seconds,active,version,ST_Y(point) lat,ST_X(point) lon
                 from depots where tenant_id=? order by name
@@ -198,7 +214,7 @@ final class Operations {
                 join memberships m on (m.tenant_id,m.user_id)=(d.tenant_id,d.user_id)
                 join users u on u.id=d.user_id
                 join vehicles v on (v.tenant_id,v.id)=(s.tenant_id,s.vehicle_id)
-                where s.tenant_id=? and s.shift_date=? order by v.name
+                where s.tenant_id=? and s.shift_date=? order by s.start_time,v.name
                 """,t,Problem.date(date)));
     }
 
@@ -221,12 +237,12 @@ final class Operations {
                 case "vehicles" -> {
                     Usage.requireVehicleSlot(db,t);
                     db.run("""
-                    insert into vehicles(tenant_id,id,name,plate,capacity_grams,capacity_cm3,fixed_cost_minor,cost_per_km_minor,cost_per_min_minor,tags)
-                    values(?,?,?,?,?,?,?,?,?,cast(? as jsonb))
+                    insert into vehicles(tenant_id,id,name,plate,capacity_grams,capacity_cm3,fixed_cost_minor,cost_per_km_minor,cost_per_min_minor,tags,routing_profile)
+                    values(?,?,?,?,?,?,?,?,?,cast(? as jsonb),?)
                     """,t,id,Problem.text(body,"name",100),Problem.text(body,"plate",24).toUpperCase(Locale.ROOT),
                     Problem.integer(body,"capacity_grams",1,2_000_000_000L),Imports.number(body,"capacity_cm3",2_000_000_000L),
                     Problem.integer(body,"fixed_cost_minor",0,1_000_000),Problem.integer(body,"cost_per_km_minor",0,1_000_000),
-                    Problem.integer(body,"cost_per_min_minor",0,1_000_000),tags(body));
+                    Problem.integer(body,"cost_per_min_minor",0,1_000_000),tags(body),roads.requestedProfile(body));
                 }
                 case "shifts" -> {
                     LocalDate day=Problem.date(Problem.text(body,"shift_date",10));
@@ -247,10 +263,11 @@ final class Operations {
                         Instant at=Problem.at(day,breakTime,a.zone());
                         if (at.isBefore(from) || at.plusSeconds(length).isAfter(until)) throw Problem.bad("INVALID_BREAK");
                     }
+                    requireRound(t,id,day,driver,vehicle,start,end);
                     db.run("""
-                        insert into shifts(tenant_id,id,shift_date,driver_id,vehicle_id,start_time,end_time,break_start,break_seconds)
-                        values(?,?,?,?,?,?,?,?,?)
-                        """,t,id,day,driver,vehicle,start,end,breakTime,length);
+                        insert into shifts(tenant_id,id,shift_date,driver_id,vehicle_id,start_time,end_time,break_start,break_seconds,round_label)
+                        values(?,?,?,?,?,?,?,?,?,?)
+                        """,t,id,day,driver,vehicle,start,end,breakTime,length,Problem.nullable(body,"round_label",80));
                 }
                 default -> throw Problem.missing("UNKNOWN_FLEET_RESOURCE");
             }
@@ -258,6 +275,41 @@ final class Operations {
             return null;
         });
         return Map.of("id",id);
+    }
+
+    private static LocalTime toTime(Object value) {
+        return value instanceof java.sql.Time time?time.toLocalTime():LocalTime.parse(value.toString());
+    }
+
+    @PatchMapping("/fleet/vehicles/{id}/routing-profile") Map<String,Object> changeRoutingProfile(Principal p,HttpServletRequest req,
+        @PathVariable UUID id,@RequestHeader("If-Match") String version,@RequestBody JsonNode body) {
+        var a=operator(p,req);
+        if (!body.has("routing_profile")) throw Problem.bad("UNKNOWN_ROUTING_PROFILE");
+        return db.locked(a.tenant(),()->{
+            var row=db.one("select version,routing_profile from vehicles where tenant_id=? and id=?",a.tenant(),id);
+            checkVersion(row.get("version"),version);
+            String profile=roads.requestedProfile(body);
+            int previous=((Number)row.get("version")).intValue();
+            if (profile.equals(row.get("routing_profile"))) return Map.of("id",id,"routing_profile",profile,"version",previous);
+            if (db.optional("""
+                select id from route_versions where tenant_id=? and vehicle_id=? and state in ('published','revision_required') limit 1
+                """,a.tenant(),id).isPresent()) throw Problem.conflict("FLEET_ASSIGNED_TO_ROUTE");
+            db.run("update vehicles set routing_profile=?,version=version+1 where tenant_id=? and id=?",profile,a.tenant(),id);
+            db.audit(a.tenant(),a.user(),"FLEET_ROUTING_PROFILE_CHANGED",id,Map.of("from",row.get("routing_profile"),"to",profile));
+            return Map.of("id",id,"routing_profile",profile,"version",previous+1);
+        });
+    }
+
+    private void requireRound(UUID tenant,UUID round,LocalDate day,UUID driver,UUID vehicle,LocalTime start,LocalTime end) {
+        if (db.optional("""
+            select id from shifts where tenant_id=? and shift_date=? and id<>? and active
+              and (driver_id=? or vehicle_id=?) and start_time<? and end_time>? limit 1
+            """,tenant,day,round,driver,vehicle,end,start).isPresent()) throw Problem.conflict("ROUND_OVERLAP");
+        if (db.optional("""
+            select r.id from route_versions r join shifts s on (s.tenant_id,s.id)=(r.tenant_id,r.shift_id)
+            where r.tenant_id=? and r.route_date=? and r.shift_id<>? and r.state<>'withdrawn'
+              and (r.driver_id=? or r.vehicle_id=?) and s.start_time<? and s.end_time>? limit 1
+            """,tenant,day,round,driver,vehicle,end,start).isPresent()) throw Problem.conflict("ROUND_OVERLAP");
     }
 
     @PatchMapping("/fleet/{resource}/{id}/availability") Map<String,Object> availability(Principal p,HttpServletRequest req,
@@ -273,6 +325,13 @@ final class Operations {
             var row=db.one("select version,active from "+table+" where tenant_id=? and id=?",a.tenant(),id);
             checkVersion(row.get("version"),version);
             if (active && !Boolean.TRUE.equals(row.get("active")) && table.equals("vehicles")) Usage.requireVehicleSlot(db,a.tenant());
+            if (active && !Boolean.TRUE.equals(row.get("active")) && table.equals("shifts")) {
+                var round=db.one("""
+                    select shift_date,driver_id,vehicle_id,start_time,end_time from shifts where tenant_id=? and id=?
+                    """,a.tenant(),id);
+                requireRound(a.tenant(),id,LocalDate.parse(round.get("shift_date").toString()),
+                    (UUID)round.get("driver_id"),(UUID)round.get("vehicle_id"),toTime(round.get("start_time")),toTime(round.get("end_time")));
+            }
             if (!active && !table.equals("depots")) {
                 String column=switch(table) { case "shifts"->"shift_id";case "drivers"->"driver_id";default->"vehicle_id";};
                 if (db.optional("select id from route_versions where tenant_id=? and "+column+

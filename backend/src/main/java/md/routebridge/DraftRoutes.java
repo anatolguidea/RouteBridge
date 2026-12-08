@@ -43,7 +43,8 @@ final class DraftRoutes {
             var vehicle=fleet.get(id);
             List<JsonNode> visits=new ArrayList<>();
             edit.path("stop_ids").forEach(visit->{used.add(visit.asText());visits.add(stops.get(visit.asText()));});
-            ObjectNode route=compactSchedule(db,problem,vehicle,visits).put("vehicle",id);
+            JsonNode matrix=Roads.profileMatrix(problem,Roads.vehicleProfile(vehicle));
+            ObjectNode route=compactSchedule(db,matrix,vehicle,visits).put("vehicle",id);
             routes.add(route);
             operating+=route.path("cost_scaled").asLong();
         }

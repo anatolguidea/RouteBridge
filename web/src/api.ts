@@ -6,25 +6,73 @@ let csrf:Promise<{header:string;token:string}>|undefined
 let sessionScope:string|null=null
 export function setSessionScope(scope:string|null) { sessionScope=scope }
 
+export async function withRequestTimeout<T>(send:(signal:AbortSignal)=>Promise<T>,milliseconds=15000,signal?:AbortSignal|null):Promise<T> {
+  const controller=new AbortController()
+  const abort=()=>controller.abort()
+  if(signal?.aborted)abort()
+  signal?.addEventListener('abort',abort,{once:true})
+  const timer=window.setTimeout(()=>controller.abort(),milliseconds)
+  try{return await send(controller.signal)}
+  catch(error){
+    if(controller.signal.aborted&&!signal?.aborted)throw new ApiError(504,'REQUEST_TIMED_OUT')
+    throw error
+  }finally{
+    window.clearTimeout(timer)
+    signal?.removeEventListener('abort',abort)
+  }
+}
+
 function token() {
-  csrf ??= fetch('/v1/session/csrf',{cache:'no-store'}).then(async res=>{
+  csrf ??= withRequestTimeout(signal=>fetch('/v1/session/csrf',{cache:'no-store',signal}).then(async res=>{
     if (!res.ok) throw new ApiError(res.status,'CSRF_UNAVAILABLE')
     return res.json()
-  }).catch(error=>{csrf=undefined;throw error})
+  }),12000).catch(error=>{csrf=undefined;throw error})
   return csrf
 }
+
+function sessionGatewayFailure(response:Response) {
+  const type=response.headers.get('content-type')||''
+  return [502,503,504].includes(response.status)&&!/[+/]json(?:\s*;|$)/i.test(type)
+}
+
+async function retrySessionRead(send:(signal:AbortSignal)=>Promise<Response>,signal:AbortSignal) {
+  const retryDelays=[250,500]
+  for(let attempt=0;;attempt++){
+    const delay=retryDelays[attempt]
+    let response:Response|undefined
+    try{response=await send(signal)}
+    catch(error){
+      if(signal.aborted||!(error instanceof TypeError))throw error
+      if(delay===undefined)throw new ApiError(503,'SESSION_UNAVAILABLE')
+    }
+    if(response){
+      if(delay===undefined||!sessionGatewayFailure(response))return response
+      void response.body?.cancel().catch(()=>undefined)
+    }
+    await new Promise<void>((resolve,reject)=>{
+      if(signal.aborted){reject(signal.reason);return}
+      const abort=()=>{window.clearTimeout(timer);reject(signal.reason)}
+      const timer=window.setTimeout(()=>{signal.removeEventListener('abort',abort);resolve()},delay)
+      signal.addEventListener('abort',abort,{once:true})
+    })
+  }
+}
+
 export async function apiResponse(path:string, init:RequestInit={}):Promise<Response> {
   const headers = new Headers(init.headers)
   if(sessionScope&&path.startsWith('/v1/')&&!path.startsWith('/v1/session')&&!path.startsWith('/v1/invitations/')
     &&!headers.has('X-RouteBridge-Scope'))headers.set('X-RouteBridge-Scope',sessionScope)
-  if (init.method && !['GET','HEAD'].includes(init.method)) {
+  const method=init.method?.toUpperCase()||'GET'
+  if (!['GET','HEAD'].includes(method)) {
     const current = await token()
     headers.set(current.header,current.token)
   }
-  const response = await fetch(path,{...init,headers,cache:'no-store',credentials:'same-origin'})
+  const send=(signal?:AbortSignal|null)=>fetch(path,{...init,headers,cache:'no-store',credentials:'same-origin',signal})
+  const sessionRead=method==='GET'&&(path==='/v1/session'||path==='/v1/session/mfa')
+  const response=sessionRead?await withRequestTimeout(signal=>retrySessionRead(send,signal),6500,init.signal):await send(init.signal)
   if (!response.ok) {
     const problem=await response.json().catch(()=>({}))
-    const code=problem.code || 'HTTP_'+response.status
+    const code=problem.code || (sessionRead&&sessionGatewayFailure(response)?'SESSION_UNAVAILABLE':'HTTP_'+response.status)
     if (response.status===401 || response.status===403) csrf=undefined
     if(code==='OFFLINE_SCOPE_CHANGED')window.dispatchEvent(new Event('routebridge:scope-changed'))
     else if ((response.status===401&&code!=='CRM_REAUTH_REQUIRED'||['MFA_REQUIRED','TEAM_ACCESS_CHANGED'].includes(code))&&!path.startsWith('/v1/session'))
@@ -37,11 +85,11 @@ export async function api<T>(path:string, init:RequestInit={}):Promise<T> {
   const response=await apiResponse(path,init)
   return response.status===204 ? undefined as T : response.json()
 }
-export function post<T>(path:string,body:unknown,key?:string,extra?:HeadersInit) {
+export function post<T>(path:string,body:unknown,key?:string,extra?:HeadersInit,signal?:AbortSignal) {
   const headers=new Headers(extra)
   headers.set('Content-Type','application/json')
   if (key) headers.set('Idempotency-Key',key)
-  return api<T>(path,{method:'POST',headers,body:JSON.stringify(body)})
+  return api<T>(path,{method:'POST',headers,body:JSON.stringify(body),signal})
 }
 export const signedOutKey='rb-signed-out'
 const logoutComplete='complete'

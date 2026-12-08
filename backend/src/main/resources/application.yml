@@ -1,5 +1,7 @@
 debug: false
 logging.level.org.springframework.jdbc.core: INFO
+logging.level.org.springframework.web: INFO
+logging.level.org.springframework.security.web: INFO
 spring:
   application.name: routebridge
   datasource:
@@ -11,6 +13,7 @@ spring:
   flyway:
     user: ${RB_MIGRATION_USER:${RB_DB_USER:routebridge}}
     password: ${RB_MIGRATION_PASSWORD:${RB_DB_PASSWORD:routebridge}}
+  session.jdbc.initialize-schema: never
   servlet.multipart:
     max-file-size: 10MB
     max-request-size: 11MB
@@ -39,12 +42,14 @@ routebridge:
   osrm: ${RB_OSRM_URL:}
   routing-version: ${RB_ROUTING_VERSION:unconfigured}
   geocoder: ${RB_GEOCODER_URL:}
+  geocoder-fallback: ${RB_GEOCODER_FALLBACK_URL:}
   demo: ${RB_DEMO:false}
   key: ${RB_CREDENTIAL_KEY:}
   bootstrap-email: ${RB_BOOTSTRAP_EMAIL:}
   bootstrap-password: ${RB_BOOTSTRAP_PASSWORD:}
   bootstrap-company: ${RB_BOOTSTRAP_COMPANY:}
   poll-minutes: ${RB_CRM_POLL_MINUTES:5}
+  crm-scan-page-limit: ${RB_CRM_SCAN_PAGE_LIMIT:1200}
   crm-stale-minutes: ${RB_CRM_STALE_MINUTES:20}
   monitoring-token: ${RB_MONITORING_TOKEN:}
   require-admin-mfa: ${RB_REQUIRE_ADMIN_MFA:false}

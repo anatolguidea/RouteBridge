@@ -93,6 +93,7 @@ final class Reconciliation {
         boolean requiresCash=cashRequired(row,payload);
         if (paid==null && requiresCash) throw Problem.bad("RECONCILIATION_CASH_REQUIRED");
         boolean delivered="DELIVERED".equals(payload.path("type").asText());
+        boolean successful=delivered||"PICKED_UP".equals(payload.path("type").asText());
         if (!requiresCash && (paid!=null || body.hasNonNull("currency") || method!=null))
             throw Problem.bad("INVALID_RECONCILIATION_CASH");
         String currency=null;
@@ -104,9 +105,9 @@ final class Reconciliation {
         UUID stop=(UUID)row.get("stop_id"),delivery=(UUID)row.get("delivery_id");
         var attempt=new Execution.Attempt(Problem.id(payload,"attempt_id"),delivery,stop,id,
             OffsetDateTime.parse(payload.path("occurred_at").asText()).toInstant(),outcome,
-            delivered?null:Problem.text(payload,"reason",400));
+            successful?null:Problem.text(payload,"reason",400));
         execution.recordAttempt(tenant,attempt,paid!=null&&paid>0?new Execution.Collected(paid,currency,actor.user(),method):null);
-        if (delivered) db.run("""
+        if (successful) db.run("""
             update route_exceptions set resolved_at=clock_timestamp(),resolution='RECONCILED'
             where tenant_id=? and stop_id=? and resolved_at is null
             """,tenant,stop);
@@ -122,7 +123,9 @@ final class Reconciliation {
     private Map<String,Object> target(UUID tenant,UUID id) {
         return db.one("""
             select e.payload,e.reason event_code,e.received_at,r.state route_state,r.loaded_at,s.id stop_id,
-              s.active,s.returned_at,s.address_snapshot address,d.id delivery_id,d.version delivery_version,d.source_primary_id,
+              s.active,s.returned_at,s.activity_type,
+              exists (select 1 from delivery_attempts picked where picked.tenant_id=s.tenant_id and picked.stop_id=s.pickup_stop_id
+                and picked.outcome='picked_up') has_pickup,s.address_snapshot address,d.id delivery_id,d.version delivery_version,d.source_primary_id,
               d.execution_state delivery_state,d.cod_minor due_minor,d.currency due_currency,
               w.disposition,w.note review_note,c.applied_at,c.note application_note,c.request_hash,
               c.confirmed_cash_minor,c.confirmed_currency,c.due_minor application_due_minor,c.due_currency application_due_currency,
@@ -143,16 +146,22 @@ final class Reconciliation {
     private String blocked(UUID tenant,Map<String,Object> row,JsonNode payload) {
         if (row.get("applied_at")!=null || (row.get("disposition")!=null && !"ESCALATED".equals(row.get("disposition"))))
             return "EVENT_REVIEW_ALREADY_RECORDED";
-        if (!Set.of("DELIVERED","FAILED","RESCHEDULED").contains(payload.path("type").asText()))
+        String kind=payload.path("type").asText();
+        if (!Set.of("DELIVERED","PICKED_UP","FAILED","RESCHEDULED").contains(kind))
             return "RECONCILIATION_NOT_AN_OUTCOME";
         if (row.get("stop_id")==null || !Boolean.TRUE.equals(row.get("active")) || row.get("returned_at")!=null
             || row.get("loaded_at")==null || row.get("source_primary_id")!=null
             || !Set.of("published","revision_required").contains(row.get("route_state")))
             return "RECONCILIATION_CUSTODY_CHANGED";
+        if (("DELIVERED".equals(kind)&&"pickup".equals(row.get("activity_type")))
+            || ("PICKED_UP".equals(kind)&&!"pickup".equals(row.get("activity_type"))))
+            return "INVALID_ACTIVITY_OUTCOME";
+        if ("DELIVERED".equals(kind)&&"dropoff".equals(row.get("activity_type"))&&!Boolean.TRUE.equals(row.get("has_pickup")))
+            return "PICKUP_REQUIRED";
         UUID attempt;
         try {
             attempt=Problem.id(payload,"attempt_id");
-            if (!"DELIVERED".equals(payload.path("type").asText())) Problem.text(payload,"reason",400);
+            if (!Set.of("DELIVERED","PICKED_UP").contains(kind)) Problem.text(payload,"reason",400);
         }
         catch (Problem invalid) { return "RECONCILIATION_INVALID_ATTEMPT"; }
         if ("delivered".equals(row.get("delivery_state")) || db.optional("""

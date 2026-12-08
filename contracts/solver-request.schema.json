@@ -3,7 +3,8 @@
   "$id":"https://routebridge.local/schemas/solver-request-p0.1",
   "type":"object",
   "required":["snapshot_id","input_hash","ruleset_version","horizon_start_utc","matrix_id","matrix_version",
-   "search_budget_seconds","stops","vehicles","durations","distances"],
+   "search_budget_seconds","stops","vehicles"],
+  "oneOf":[{"required":["durations","distances"]},{"required":["profile_matrices"]}],
   "properties":{
     "snapshot_id":{"type":"string","format":"uuid"},
     "input_hash":{"type":"string","pattern":"^[a-f0-9]{64}$"},
@@ -11,16 +12,22 @@
     "horizon_start_utc":{"type":"string","format":"date-time"},
     "matrix_id":{"type":"string","pattern":"^[a-f0-9]{64}$"},
     "matrix_version":{"type":"string"},
-    "matrix_profile":{"const":"driving"},
+    "matrix_profile":{"type":"string","pattern":"^[a-z][a-z0-9_-]{0,30}$"},
     "search_budget_seconds":{"type":"integer","minimum":1,"maximum":60},
     "distances":{"$ref":"#/$defs/matrix"},
     "durations":{"$ref":"#/$defs/matrix"},
+    "profile_matrices":{"type":"object","minProperties":1,"maxProperties":10,
+      "propertyNames":{"pattern":"^[a-z][a-z0-9_-]{0,30}$"},"additionalProperties":{"$ref":"#/$defs/profileMatrix"}},
     "stops":{"type":"array","minItems":1,"maxItems":200,"items":{"$ref":"#/$defs/stop"}},
     "vehicles":{"type":"array","minItems":1,"maxItems":10,"items":{"$ref":"#/$defs/vehicle"}}
   },
   "$defs":{
     "matrix":{"type":"array","minItems":2,"maxItems":201,"items":{"type":"array","minItems":2,"maxItems":201,
-      "items":{"type":["integer","null"],"minimum":0}}},
+      "items":{"type":["integer","null"],"minimum":0,"maximum":2147483647}}},
+    "profileMatrix":{"type":"object","required":["matrix_id","matrix_version","matrix_profile","durations","distances"],
+      "properties":{"matrix_id":{"type":"string","pattern":"^[a-f0-9]{64}$"},"matrix_version":{"type":"string"},
+        "matrix_profile":{"type":"string","pattern":"^[a-z][a-z0-9_-]{0,30}$"},
+        "durations":{"$ref":"#/$defs/matrix"},"distances":{"$ref":"#/$defs/matrix"}}},
     "stop":{
       "type":"object","required":["id","node","earliest","latest","service_seconds","grams","volume_cm3","allowed","required","skip_penalty_scaled"],
       "properties":{
@@ -28,6 +35,7 @@
         "earliest":{"type":"integer"},"latest":{"type":"integer"},"service_seconds":{"type":"integer","minimum":0},
         "grams":{"type":"integer","minimum":0},"volume_cm3":{"type":["integer","null"],"minimum":0},
         "allowed":{"type":"array","uniqueItems":true,"items":{"type":"string","format":"uuid"}},
+        "activity_type":{"enum":["pickup","dropoff"]},"paired_stop":{"type":"string","format":"uuid"},
         "required":{"type":"boolean"},"skip_penalty_scaled":{"type":"integer","minimum":0}
       }
     },
@@ -36,6 +44,7 @@
        "loading_seconds","cost_per_km_minor","cost_per_min_minor","fixed_cost_minor"],
       "properties":{
         "id":{"type":"string","format":"uuid"},"capacity_grams":{"type":"integer","minimum":1},
+        "routing_profile":{"type":"string","pattern":"^[a-z][a-z0-9_-]{0,30}$","default":"default"},
         "capacity_cm3":{"type":["integer","null"],"minimum":1},"start":{"type":"integer","minimum":0},
         "end":{"type":"integer","maximum":90000},"break_start":{"type":"integer","minimum":0},"break_seconds":{"type":"integer","minimum":0},
         "loading_seconds":{"type":"integer","minimum":0},"cost_per_km_minor":{"type":"integer","minimum":0},

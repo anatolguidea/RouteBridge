@@ -1,4 +1,4 @@
-import {useId,useRef,useState,type ChangeEvent,type PointerEvent} from 'react'
+import {useId,useRef,useState,type PointerEvent} from 'react'
 import {Camera,PenLine,ScanLine,Shield} from 'lucide-react'
 import {api,post,useQuery} from './api'
 import {Dialog,Empty,Failure,Loading} from './components'
@@ -6,14 +6,17 @@ import {label,savedOnPhone,useLanguage,type L} from './i18n'
 import {saveProof,type LocalEvent,type LocalProof,type ProofKind} from './offline'
 import type {Profile} from './types'
 import {ScopedDownload} from './ScopedDownload'
+import {EvidenceImageEditor,EvidenceImagePicker} from './EvidenceImage'
 
 type ProofFile={id:string;image:Blob}
+type ImageDraft={id:string;file:File;kind:'PHOTO'|'DOCUMENT'}
 type Point={x:number;y:number}
 type Capture={profile:Profile;event?:LocalEvent;files:LocalProof[];onSaved:()=>void}
 type ProofRow={id:string;kind:ProofKind;size_bytes:number;held:boolean;signer_first_name?:string;signer_last_name?:string}
 
-export function proofLabel(kind:ProofKind,l:L) {
+export function proofLabel(kind:ProofKind,l:L,warehouseLoading=false) {
   if(kind==='DOCUMENT')return l('Act scanat','Скан документа')
+  if(kind==='HANDOVER')return warehouseLoading?l('Predare la încărcare','Выдача груза при погрузке'):l('Primire la depozit','Приём на складе')
   if(kind==='RECEIPT')return l('Confirmare semnată','Подписанное подтверждение')
   if(kind==='SIGNATURE')return l('Semnătură','Подпись')
   return l('Fotografie','Фото')
@@ -26,8 +29,8 @@ function canvasPoint(event:PointerEvent<HTMLCanvasElement>):Point {
     y:(event.clientY-bounds.top)*canvas.height/bounds.height}
 }
 
-export function ProofButton({attempt,reconciliation,loadingRoute,capture,allowSignature=false,online=true,manage=false}: {
-  attempt?:string;reconciliation?:string;loadingRoute?:string;capture?:Capture;allowSignature?:boolean;online?:boolean;manage?:boolean
+export function ProofButton({attempt,reconciliation,loadingRoute,loadingStop,handoverStop,capture,allowSignature=false,online=true,manage=false}: {
+  attempt?:string;reconciliation?:string;loadingRoute?:string;loadingStop?:string;handoverStop?:string;capture?:Capture;allowSignature?:boolean;online?:boolean;manage?:boolean
 }) {
   const {l}=useLanguage()
   const [open,setOpen]=useState(false)
@@ -41,20 +44,25 @@ export function ProofButton({attempt,reconciliation,loadingRoute,capture,allowSi
   const [removing,setRemoving]=useState<string>()
   const [eraseReason,setEraseReason]=useState('')
   const [erasureQueued,setErasureQueued]=useState(false)
+  const [imageDraft,setImageDraft]=useState<ImageDraft>()
+  const restoreCaptureFocus=useRef<ImageDraft['kind']|undefined>(undefined)
   const signatureId=useId()
-  const photoHintId=useId()
-  const photoPicker=useRef<HTMLInputElement>(null)
-  const documentPicker=useRef<HTMLInputElement>(null)
   const canvas=useRef<HTMLCanvasElement>(null)
   const stroke=useRef<{id:number;point:Point;context:CanvasRenderingContext2D}|null>(null)
   const signatureFile=useRef<ProofFile|null>(null)
   const event=capture?.event
   const eventId=reconciliation||(event?.status==='RECONCILE'?event.id:undefined)
-  const target=loadingRoute?'loading_route_id='+loadingRoute:eventId?'reconciliation_event_id='+eventId:attempt?'attempt_id='+attempt:null
+  const isLoading=!!(loadingRoute||loadingStop)
+  const title=loadingRoute?l('Dovezi la încărcare','Подтверждения погрузки'):loadingStop?l('Acte la încărcare','Документы при погрузке'):
+    handoverStop?l('Primire la depozit','Приём на складе'):l('Dovezi de livrare','Подтверждения доставки')
+  const target=loadingStop?'loading_stop_id='+loadingStop:handoverStop?'handover_stop_id='+handoverStop:loadingRoute?'loading_route_id='+loadingRoute:eventId?'reconciliation_event_id='+eventId:attempt?'attempt_id='+attempt:null
   const serverReadable=online&&(!event||event.status==='ACCEPTED'||event.status==='RECONCILE')
-  const files=capture?.files.filter(item=>loadingRoute?item.loadingRoute===loadingRoute:item.attempt===attempt&&item.eventId===event?.id)||[]
+  const files=capture?.files.filter(item=>loadingStop?item.loadingStop===loadingStop:handoverStop?item.handoverStop===handoverStop:
+    loadingRoute?item.loadingRoute===loadingRoute:item.attempt===attempt&&item.eventId===event?.id)||[]
   const data=useQuery<{items:ProofRow[]}>(
     open&&target&&serverReadable?'/v1/proofs?'+target:null,revision+files.length)
+  const hasLoadingHandover=!!loadingRoute&&(files.some(item=>item.kind==='HANDOVER')||
+    (serverReadable&&!!data.data?.items.some(item=>item.kind==='HANDOVER')))
 
   function clearSignature() {
     const pad=canvas.current
@@ -101,27 +109,30 @@ export function ProofButton({attempt,reconciliation,loadingRoute,capture,allowSi
     return draft
   }
   async function send(kind:ProofKind,prepare:()=>ProofFile|Promise<ProofFile>) {
-    const target=loadingRoute?{loadingRoute}:attempt?{attempt}:null
-    if(!capture||!target||busy)return
+    const target=loadingStop?{loadingStop}:handoverStop?{handoverStop}:loadingRoute?{loadingRoute}:attempt?{attempt}:null
+    if(!capture||!target||busy)return false
     setBusy(true);setError(undefined)
     try {
       const first=firstName.trim().normalize('NFC'),last=lastName.trim().normalize('NFC')
       const validName=/^\p{L}[\p{L}\p{M} .'’\-]{0,79}$/u
-      if(kind==='RECEIPT'&&(!validName.test(first)||!validName.test(last)))throw Error('INVALID_RECEIPT_SIGNER')
+      const named=['RECEIPT','HANDOVER'].includes(kind)
+      if(named&&(!validName.test(first)||!validName.test(last)))throw Error('INVALID_RECEIPT_SIGNER')
       const {id,image}=await prepare()
-      await saveProof(capture.profile,{...target,id,eventId:event?.id,kind,image,
-        ...(kind==='RECEIPT'&&{signerFirstName:first,signerLastName:last})})
-      if(kind==='RECEIPT'){clearSignature();setShowPad(false);setFirstName('');setLastName('')}
+      await saveProof(capture.profile,{...target,id,eventId:event?.id,routeId:event?.payload.route_id,kind,image,
+        ...(named&&{signerFirstName:first,signerLastName:last})})
+      if(named){clearSignature();setShowPad(false);setFirstName('');setLastName('')}
       setRevision(n=>n+1)
       capture.onSaved()
+      return true
     }catch(failure){
       setError(failure)
+      return false
     }finally{setBusy(false)}
   }
-  function pickPhoto(e:ChangeEvent<HTMLInputElement>,kind:'PHOTO'|'DOCUMENT') {
-    const picker=e.currentTarget
-    const image=picker.files?.[0]
-    if(image)void send(kind,()=>({id:crypto.randomUUID(),image})).finally(()=>{picker.value=''})
+  function pickImage(file:File,kind:ImageDraft['kind']) {
+    setError(undefined)
+    restoreCaptureFocus.current=kind
+    setImageDraft({id:crypto.randomUUID(),file,kind})
   }
   function close() {
     if(busy)return
@@ -129,6 +140,8 @@ export function ProofButton({attempt,reconciliation,loadingRoute,capture,allowSi
     setShowPad(false)
     setFirstName('');setLastName('')
     setRemoving(undefined);setEraseReason('');setErasureQueued(false)
+    setImageDraft(undefined)
+    restoreCaptureFocus.current=undefined
     setOpen(false)
   }
   async function updateRetention(id:string,hold?:boolean) {
@@ -147,12 +160,11 @@ export function ProofButton({attempt,reconciliation,loadingRoute,capture,allowSi
   return <>
     <button type="button" className="text-button" disabled={!online&&!capture} onClick={()=>{
       setOpen(true);setError(undefined)
-    }}>{loadingRoute?<ScanLine size={16}/>:<Camera size={16}/>}{loadingRoute?l('Acte la încărcare','Документы при погрузке'):l('Dovezi','Подтверждения')}</button>
-    {capture&&allowSignature&&<button type="button" className="text-button" onClick={()=>{
+    }}>{isLoading?<ScanLine size={16}/>:<Camera size={16}/>}{isLoading||handoverStop?title:l('Dovezi','Подтверждения')}</button>
+    {capture&&allowSignature&&!loadingRoute&&<button type="button" className="text-button" onClick={()=>{
       setOpen(true);setShowPad(true);setError(undefined)
-    }}><PenLine size={16}/>{l('Semnează primirea','Подписать получение')}</button>}
-    {open&&<Dialog title={loadingRoute?l('Acte la încărcare','Документы при погрузке'):eventId?l('Dovezi pentru reconciliere','Подтверждения для сверки'):
-      l('Dovezi de livrare','Подтверждения доставки')} onClose={close}>
+    }}><PenLine size={16}/>{handoverStop?l('Semnează la depozit','Подписать на складе'):l('Semnează primirea','Подписать получение')}</button>}
+    {open&&<Dialog title={eventId?l('Dovezi pentru reconciliere','Подтверждения для сверки'):title} onClose={close}>
       <Failure error={error||(!showPad&&data.error)}/>
       {capture&&!serverReadable&&<p className="notice warn" role="status">{showPad?
         l('Semnătura se salvează pe telefon până la sincronizare.','Подпись сохранится на телефоне до синхронизации.'):
@@ -162,14 +174,14 @@ export function ProofButton({attempt,reconciliation,loadingRoute,capture,allowSi
         l('Se actualizează dovada…','Подтверждение обновляется…')}</p>}
       {erasureQueued&&<p className="notice good" role="status">{l('Acces retras. Fișierul va fi șters.','Доступ закрыт. Файл будет удалён.')}</p>}
       {!showPad&&!!files.length&&<ul className="plain-list proof-items" aria-label={l('Dovezi pe telefon','Подтверждения на телефоне')}>
-        {files.map(item=><li key={item.id}><strong>{proofLabel(item.kind,l)}
+        {files.map(item=><li key={item.id}><strong>{proofLabel(item.kind,l,!!loadingRoute)}
           {item.signerFirstName&&` · ${item.signerFirstName} ${item.signerLastName}`}</strong>
           <span>{item.code?label(item.code,l):l(...savedOnPhone)}</span></li>)}
       </ul>}
       {!showPad&&(serverReadable&&data.loading&&!data.data?<Loading/>:serverReadable&&data.data?.items.length?<ul className="plain-list proof-items">
         {data.data.items.map(item=><li key={item.id} className={manage?'proof-retention-item':undefined}>
-          <div className="proof-file-line"><span>{proofLabel(item.kind,l)} · {Math.ceil(item.size_bytes/1024)} {l('KiB','КиБ')}
-            {item.signer_first_name&&<small>{item.signer_first_name} {item.signer_last_name}</small>}
+          <div className="proof-file-line"><span>{proofLabel(item.kind,l,!!loadingRoute)} · {Math.ceil(item.size_bytes/1024)} {l('KiB','КиБ')}
+            {item.signer_first_name&&<small className="proof-signer">{item.signer_first_name} {item.signer_last_name}</small>}
             {manage&&item.held&&<small className="proof-hold"><Shield size={14}/>{l('Protejată','Защищено')}</small>}</span>
             <ScopedDownload className="text-button" path={'/v1/proofs/'+item.id+'/content'} name={'proof-'+item.id}>
               {l('Descarcă','Скачать')}
@@ -201,22 +213,11 @@ export function ProofButton({attempt,reconciliation,loadingRoute,capture,allowSi
           </div>}
         </li>)}</ul>
         :serverReadable&&!files.length&&<Empty>{l('Nicio dovadă încărcată.','Подтверждений пока нет.')}</Empty>)}
-      {capture&&!showPad&&<div className="proof-photo">
-        {!loadingRoute&&<input ref={photoPicker} type="file" hidden aria-label={l('Fișier fotografie','Файл фотографии')}
-          accept="image/jpeg,image/png" capture="environment" onChange={e=>pickPhoto(e,'PHOTO')}/>}
-        <input ref={documentPicker} type="file" hidden aria-label={l('Fișier act','Файл документа')}
-          accept="image/jpeg,image/png" capture="environment" onChange={e=>pickPhoto(e,'DOCUMENT')}/>
-        {!loadingRoute&&<button type="button" className="button secondary" disabled={busy} aria-describedby={photoHintId}
-          onClick={()=>photoPicker.current?.click()}>
-          <Camera size={16}/>{l('Adaugă o fotografie','Добавить фото')}</button>}
-        <button type="button" className="button secondary" disabled={busy} aria-describedby={photoHintId}
-          onClick={()=>documentPicker.current?.click()}><ScanLine size={16}/>{l('Scanează un act','Сканировать документ')}</button>
-        <small className="hint" id={photoHintId}>{l('JPEG sau PNG, până la 5 MiB','JPEG или PNG, до 5 МиБ')}</small>
-      </div>}
-      {capture&&allowSignature&&<div className="signature-pad">
-        <button type="button" className="text-button" aria-expanded={showPad} aria-controls={signatureId} disabled={busy}
+      {capture&&allowSignature&&(showPad||!hasLoadingHandover)&&<div className="signature-pad">
+        <button type="button" className="text-button" aria-expanded={showPad} aria-controls={signatureId}
+          disabled={busy||!!imageDraft||(!showPad&&!!loadingRoute&&serverReadable&&data.loading&&!data.data)}
           onClick={()=>setShowPad(value=>!value)}><PenLine size={16}/>{showPad?l('Înapoi la dovezi','К подтверждениям'):
-          l('Semnătură de primire','Подпись получателя')}</button>
+          loadingRoute?l('Semnează predarea lotului','Подписать выдачу груза'):l('Semnătură de primire','Подпись получателя')}</button>
         <div id={signatureId} className="stack compact-stack" hidden={!showPad}>
           <div className="signature-names">
             <label className="field">{l('Prenume','Имя')}<input autoComplete="off" maxLength={80} value={firstName}
@@ -224,18 +225,29 @@ export function ProofButton({attempt,reconciliation,loadingRoute,capture,allowSi
             <label className="field">{l('Nume de familie','Фамилия')}<input autoComplete="off" maxLength={80} value={lastName}
               onChange={event=>setLastName(event.target.value)} disabled={busy}/></label>
           </div>
-          <p className="hint">{l('Semnând în chenar, destinatarul confirmă primirea livrării.',
-            'Подписываясь в поле, получатель подтверждает получение доставки.')}</p>
+          <p className="hint">{loadingRoute?l('Depozitarul semnează pentru marfa predată curierului pe această rută.',
+            'Кладовщик подписывает выдачу груза курьеру по этому маршруту.'):
+            handoverStop?l('Persoana care preia marfa la depozit semnează aici.','Ответственный за приём на складе подписывает здесь.'):
+            l('Semnând în chenar, destinatarul confirmă primirea livrării.','Подписываясь в поле, получатель подтверждает получение доставки.')}</p>
           <div className="signature-area"><canvas ref={canvas} width={800} height={360} role="img"
             aria-label={l('Zonă de semnare','Поле для подписи')} onPointerDown={beginStroke}
             onPointerMove={drawStroke} onPointerUp={endStroke} onPointerCancel={endStroke} onLostPointerCapture={endStroke}/></div>
           <div className="form-actions wrap">
             <button type="button" className="button secondary" disabled={busy||!hasInk} onClick={clearSignature}>{l('Șterge','Очистить')}</button>
             <button type="button" className="button primary" disabled={busy||!hasInk||!firstName.trim()||!lastName.trim()}
-              onClick={()=>void send('RECEIPT',signatureImage)}>{l('Salvează semnătura','Сохранить подпись')}</button>
+              onClick={()=>void send(loadingRoute||handoverStop?'HANDOVER':'RECEIPT',signatureImage)}>{l('Salvează semnătura','Сохранить подпись')}</button>
           </div>
         </div>
       </div>}
+      {capture&&!showPad&&!handoverStop&&(imageDraft?<EvidenceImageEditor kind={imageDraft.kind} file={imageDraft.file} disabled={busy}
+        onApply={async image=>{if(await send(imageDraft.kind,()=>({id:imageDraft.id,image})))setImageDraft(undefined)}}
+        onCancel={()=>{setImageDraft(undefined);setError(undefined)}}/>:<div className="proof-photo">
+        {!isLoading&&<EvidenceImagePicker kind="PHOTO" onPick={file=>pickImage(file,'PHOTO')} disabled={busy}
+          restoreFocus={restoreCaptureFocus.current==='PHOTO'}/>}
+        <EvidenceImagePicker kind="DOCUMENT" onPick={file=>pickImage(file,'DOCUMENT')} disabled={busy}
+          restoreFocus={restoreCaptureFocus.current==='DOCUMENT'}/>
+        <small className="hint">{l('JPEG sau PNG, până la 20 MiB înainte de compresie','JPEG или PNG, до 20 МиБ до сжатия')}</small>
+      </div>)}
     </Dialog>}
   </>
 }

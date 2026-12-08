@@ -8,13 +8,16 @@ type Activity={event_id:string;kind:string;registered_at:string;occurred_at:stri
   details:{source_revision?:string;eligibility_state?:string;outcome?:string;reason?:string;date?:string;version?:number|string;vehicle?:string;
     reconciled_by?:string;reconciliation_note?:string;punctuality_status?:string;punctuality_observed_at?:string;
     window_rule?:'service_start'|'service_end'}}
-type History={current_source_revision:string;source:string;external_id:string;items:Activity[];next_cursor:string|null}
+type History={current_source_revision?:string;source:string;external_id:string;items:Activity[];next_cursor:string|null}
 
-export function DeliveryHistoryDialog({id,timezone,onClose}:{id:string;timezone:string;onClose:()=>void}) {
+export function DeliveryHistoryDialog({id,timezone,route,onClose}:{id:string;timezone:string;route?:string;onClose:()=>void}) {
   const {l,locale}=useLanguage()
   const [cursor,setCursor]=useState('')
   const path='/v1/deliveries/'+id+'/history'
-  const history=useQuery<History>(cursor?path+'?cursor='+encodeURIComponent(cursor):path)
+  const query=new URLSearchParams()
+  if(route)query.set('route_id',route)
+  if(cursor)query.set('cursor',cursor)
+  const history=useQuery<History>(query.size?path+'?'+query:path)
   const formatTime=new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeStyle:'short',timeZone:timezone})
   const formatDate=new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeZone:'UTC'})
   return <Dialog title={l('Istoricul livrării','История доставки')} onClose={onClose}>
@@ -22,7 +25,7 @@ export function DeliveryHistoryDialog({id,timezone,onClose}:{id:string;timezone:
     {history.loading&&<Loading/>}
     {history.data&&<>
       <div className="address-original"><strong>{history.data.external_id}</strong>
-        <small>{history.data.source} · {l('Revizie la sursă','Версия в источнике')} {history.data.current_source_revision}</small></div>
+        <small>{history.data.source}{history.data.current_source_revision&&<> · {l('Revizie la sursă','Версия в источнике')} {history.data.current_source_revision}</>}</small></div>
       {history.data.items.length?<ol className="delivery-history">
         {history.data.items.map(event=>{
           const {details}=event

@@ -2,7 +2,7 @@ package md.routebridge;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.servlet.http.HttpServletRequest;
-import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.*;
 import org.springframework.web.bind.annotation.*;
 
@@ -10,7 +10,6 @@ import javax.imageio.ImageIO;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.nio.file.*;
 import java.security.Principal;
 import java.text.Normalizer;
 import java.util.*;
@@ -18,27 +17,34 @@ import java.util.*;
 @RestController
 @RequestMapping("/v1/proofs")
 final class Proofs {
-    private static final int MAX_SIZE=5*1024*1024;
     private static final int MAX_SIGNATURE_SIZE=1024*1024;
     private final Db db;
     private final Identity identity;
     private final ProofStorage storage;
     private final ProofRetention retention;
+    private final Crm crm;
 
-    private record Target(UUID attempt,UUID reconciliation,UUID loadingRoute) {
+    private record Target(UUID attempt,UUID reconciliation,UUID loadingRoute,UUID loadingStop,UUID handoverStop) {
         Target {
-            if (java.util.stream.Stream.of(attempt,reconciliation,loadingRoute).filter(Objects::nonNull).count()!=1)
+            if (java.util.stream.Stream.of(attempt,reconciliation,loadingRoute,loadingStop,handoverStop).filter(Objects::nonNull).count()!=1)
                 throw Problem.bad("INVALID_PROOF_CONTEXT");
         }
         static Target from(Map<String,Object> row) {
-            return new Target((UUID)row.get("attempt_id"),(UUID)row.get("reconciliation_event_id"),(UUID)row.get("loading_route_id"));
+            return new Target((UUID)row.get("attempt_id"),(UUID)row.get("reconciliation_event_id"),(UUID)row.get("loading_route_id"),
+                (UUID)row.get("loading_stop_id"),(UUID)row.get("handover_stop_id"));
         }
-        UUID id() {return attempt!=null?attempt:reconciliation!=null?reconciliation:loadingRoute;}
-        String column() {return attempt!=null?"attempt_id":reconciliation!=null?"reconciliation_event_id":"loading_route_id";}
+        UUID id() {return attempt!=null?attempt:reconciliation!=null?reconciliation:loadingRoute!=null?loadingRoute:loadingStop!=null?loadingStop:handoverStop;}
+        String column() {return attempt!=null?"attempt_id":reconciliation!=null?"reconciliation_event_id":
+            loadingRoute!=null?"loading_route_id":loadingStop!=null?"loading_stop_id":"handover_stop_id";}
+        boolean accepts(String kind) {
+            if (loadingRoute!=null) return kind.equals("DOCUMENT") || kind.equals("HANDOVER");
+            if (loadingStop!=null) return kind.equals("DOCUMENT");
+            return (handoverStop!=null)==kind.equals("HANDOVER");
+        }
     }
 
-    Proofs(Db db,Identity identity,ProofStorage storage,ProofRetention retention) {
-        this.db=db;this.identity=identity;this.storage=storage;this.retention=retention;
+    Proofs(Db db,Identity identity,ProofStorage storage,ProofRetention retention,Crm crm) {
+        this.db=db;this.identity=identity;this.storage=storage;this.retention=retention;this.crm=crm;
     }
 
     @PostMapping("/upload-intents") ResponseEntity<?> create(Principal p,HttpServletRequest request,@RequestBody JsonNode body) {
@@ -46,26 +52,35 @@ final class Proofs {
         actor.require("DRIVER");
         Target requested=new Target(body.hasNonNull("attempt_id")?Problem.id(body,"attempt_id"):null,
             body.hasNonNull("reconciliation_event_id")?Problem.id(body,"reconciliation_event_id"):null,
-            body.hasNonNull("loading_route_id")?Problem.id(body,"loading_route_id"):null);
+            body.hasNonNull("loading_route_id")?Problem.id(body,"loading_route_id"):null,
+            body.hasNonNull("loading_stop_id")?Problem.id(body,"loading_stop_id"):null,
+            body.hasNonNull("handover_stop_id")?Problem.id(body,"handover_stop_id"):null);
         UUID id=body.has("proof_id")?Problem.id(body,"proof_id"):UUID.randomUUID();
         String type=Problem.text(body,"media_type",40);
         String kind=Objects.requireNonNullElse(Problem.nullable(body,"kind",16),"PHOTO");
-        if (!Set.of("PHOTO","SIGNATURE","RECEIPT","DOCUMENT").contains(kind)
-            || requested.loadingRoute()!=null && !kind.equals("DOCUMENT")) throw Problem.bad("INVALID_PROOF_KIND");
+        if (!Set.of("PHOTO","SIGNATURE","RECEIPT","DOCUMENT","HANDOVER").contains(kind) || !requested.accepts(kind))
+            throw Problem.bad("INVALID_PROOF_KIND");
         boolean signature=signed(kind);
-        String first=kind.equals("RECEIPT")?signerName(body,"signer_first_name"):null;
-        String last=kind.equals("RECEIPT")?signerName(body,"signer_last_name"):null;
+        boolean named=Set.of("RECEIPT","HANDOVER").contains(kind);
+        boolean loadingHandover=requested.loadingRoute()!=null && kind.equals("HANDOVER");
+        String first=named?signerName(body,"signer_first_name"):null;
+        String last=named?signerName(body,"signer_last_name"):null;
         if (first==null && (body.hasNonNull("signer_first_name") || body.hasNonNull("signer_last_name")))
             throw Problem.bad("INVALID_RECEIPT_SIGNER");
+        String signerCommitment=body.has("signer_nonce")?signerCommitment(body,kind,first,last):null;
         if (!Set.of("image/jpeg","image/png").contains(type)) throw Problem.bad("INVALID_PROOF_TYPE");
         if (signature && !type.equals("image/png")) throw Problem.bad("INVALID_PROOF_TYPE");
-        int size=(int)Problem.integer(body,"size_bytes",8,signature?MAX_SIGNATURE_SIZE:MAX_SIZE);
+        int size=(int)Problem.integer(body,"size_bytes",8,signature?MAX_SIGNATURE_SIZE:ProofStorage.MAX_BYTES);
         db.locked(actor.tenant(),()->{
             Target target=canonical(actor.tenant(),requested);
             String outcome=outcome(target,actor.tenant(),actor.user());
-            if (signature && !outcome.equals("delivered")) throw Problem.conflict("SIGNATURE_REQUIRES_DELIVERY");
+            if (loadingHandover && db.optional("select id from route_stops where tenant_id=? and route_id=? and activity_type='delivery' limit 1",
+                actor.tenant(),target.loadingRoute()).isEmpty()) throw Problem.conflict("LOADING_HANDOVER_NO_CARGO");
+            verifyDeclared(actor.tenant(),target,id,kind,null,signerCommitment);
+            if (signature && !loadingHandover && !Set.of("delivered","picked_up","returned").contains(outcome))
+                throw Problem.conflict("SIGNATURE_REQUIRES_DELIVERY");
             var previous=db.optional("""
-                select attempt_id,reconciliation_event_id,loading_route_id,signer_first_name,signer_last_name,
+                select attempt_id,reconciliation_event_id,loading_route_id,loading_stop_id,handover_stop_id,signer_first_name,signer_last_name,
                     actor_id,kind,media_type,size_bytes,sha256,erase_requested_at,expires_at>now() valid
                 from proof_intents where tenant_id=? and id=?
                 """,actor.tenant(),id);
@@ -83,17 +98,24 @@ final class Proofs {
                 select count(*) total from proof_intents where tenant_id=? and
                 """+target.column()+"""
                 =? and erase_requested_at is null
+                and (not ? or kind=?)
                 and (sha256 is not null or expires_at>now())
-                """,actor.tenant(),target.id()).get("total")).longValue();
+                """,actor.tenant(),target.id(),target.loadingRoute()!=null,kind).get("total")).longValue();
+            if (loadingHandover && intents>0) throw Problem.conflict("LOADING_HANDOVER_EXISTS");
             if (intents>=4) throw Problem.conflict("PROOF_LIMIT");
+            String signerRole=switch (kind) {
+                case "HANDOVER" -> loadingHandover?"warehouse_sender":"warehouse_receiver";
+                case "RECEIPT" -> outcome.equals("picked_up")?"pickup_sender":null;
+                default -> null;
+            };
             if (previous.isPresent()) db.run("""
                 update proof_intents set expires_at=now()+interval '10 minutes' where tenant_id=? and id=?
                 """,actor.tenant(),id);
             else db.run("""
-                insert into proof_intents(tenant_id,id,attempt_id,reconciliation_event_id,loading_route_id,actor_id,kind,media_type,size_bytes,
-                    signer_first_name,signer_last_name,expires_at)
-                values(?,?,?,?,?,?,?,?,?,?,?,now()+interval '10 minutes')
-                """,actor.tenant(),id,target.attempt(),target.reconciliation(),target.loadingRoute(),actor.user(),kind,type,size,first,last);
+                insert into proof_intents(tenant_id,id,attempt_id,reconciliation_event_id,loading_route_id,loading_stop_id,handover_stop_id,actor_id,kind,media_type,size_bytes,
+                    signer_first_name,signer_last_name,signer_role,expires_at)
+                values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,now()+interval '10 minutes')
+                """,actor.tenant(),id,target.attempt(),target.reconciliation(),target.loadingRoute(),target.loadingStop(),target.handoverStop(),actor.user(),kind,type,size,first,last,signerRole);
             return null;
         });
         return ResponseEntity.status(201).body(Map.of("proof_id",id,"upload_url","/v1/proofs/"+id+"/content","expires_in",600));
@@ -103,7 +125,7 @@ final class Proofs {
         var actor=identity.current(p,req);
         actor.require("DRIVER");
         var row=db.one("""
-            select attempt_id,reconciliation_event_id,loading_route_id,kind,media_type,size_bytes,sha256,erase_requested_at,expires_at>now() valid from proof_intents
+            select attempt_id,reconciliation_event_id,loading_route_id,loading_stop_id,handover_stop_id,kind,media_type,size_bytes,sha256,erase_requested_at,expires_at>now() valid from proof_intents
             where tenant_id=? and id=? and actor_id=?
             """,actor.tenant(),id,actor.user());
         outcome(Target.from(row),actor.tenant(),actor.user());
@@ -113,6 +135,7 @@ final class Proofs {
         if (bytes.length!=size || !matches(bytes,row.get("media_type").toString())) throw Problem.bad("PROOF_BODY_MISMATCH");
         String hash=Db.sha(bytes);
         String kind=row.get("kind").toString();
+        verifyDeclared(actor.tenant(),Target.from(row),id,kind,hash,null);
         if (row.get("sha256")==null) {
             if (signed(kind) && !markedSignature(bytes)) throw Problem.bad("INVALID_SIGNATURE_IMAGE");
             if (kind.equals("DOCUMENT") && !documentImage(bytes,row.get("media_type").toString()))
@@ -125,57 +148,56 @@ final class Proofs {
             requireActive(intent);
             if (intent.get("sha256")!=null) {
                 if (!hash.equals(intent.get("sha256"))) throw Problem.conflict("PROOF_ALREADY_UPLOADED");
+                try {
+                    if (storage.store(actor.tenant(),id,bytes,true))
+                        db.audit(actor.tenant(),actor.user(),"PROOF_BYTES_REPAIRED",id,Map.of("kind",kind));
+                } catch (IOException error) { throw Problem.unavailable("PROOF_STORAGE_UNAVAILABLE"); }
                 return null;
             }
-            Path path=storage.path(actor.tenant(),id);
-            try {
-                Files.createDirectories(path.getParent());
-                if (!Files.isDirectory(path.getParent(),LinkOption.NOFOLLOW_LINKS)) throw new IOException("Invalid proof directory");
-                Path stage=Files.createTempFile(path.getParent(),"upload-", ".tmp");
-                try {
-                    Files.write(stage,bytes);
-                    Files.move(stage,path,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
-                } finally { Files.deleteIfExists(stage); }
-            } catch (IOException error) { throw Problem.unavailable("PROOF_STORAGE_UNAVAILABLE"); }
+            try { storage.store(actor.tenant(),id,bytes,false); }
+            catch (IOException error) { throw Problem.unavailable("PROOF_STORAGE_UNAVAILABLE"); }
             db.run("update proof_intents set sha256=?,uploaded_at=clock_timestamp() where tenant_id=? and id=?",hash,actor.tenant(),id);
             db.audit(actor.tenant(),actor.user(),"PROOF_UPLOADED",id,Map.of("kind",kind));
+            crm.evidenceChanged(actor.tenant(),List.of(id));
             return null;
         });
         return ResponseEntity.noContent().build();
     }
 
     @GetMapping Map<String,?> list(Principal p,HttpServletRequest req,@RequestParam(required=false) UUID attempt_id,
-        @RequestParam(required=false) UUID reconciliation_event_id,@RequestParam(required=false) UUID loading_route_id) {
+        @RequestParam(required=false) UUID reconciliation_event_id,@RequestParam(required=false) UUID loading_route_id,
+        @RequestParam(required=false) UUID loading_stop_id,@RequestParam(required=false) UUID handover_stop_id) {
         var actor=identity.current(p,req);
-        var target=canonical(actor.tenant(),new Target(attempt_id,reconciliation_event_id,loading_route_id));
+        var target=canonical(actor.tenant(),new Target(attempt_id,reconciliation_event_id,loading_route_id,loading_stop_id,handover_stop_id));
         if (actor.role().equals("DRIVER")) outcome(target,actor.tenant(),actor.user());
         else {
             actor.require("OWNER","ADMIN","DISPATCHER");
             if (target.attempt()==null) outcome(target,actor.tenant(),null);
         }
         return Map.of("items",db.rows("""
-            select id,kind,media_type,size_bytes,signer_first_name,signer_last_name,retention_hold_at is not null held from proof_intents
+            select id,kind,media_type,size_bytes,signer_first_name,signer_last_name,signer_role,retention_hold_at is not null held from proof_intents
             where tenant_id=? and
             """+target.column()+"=? and sha256 is not null and erase_requested_at is null order by id",actor.tenant(),target.id()));
     }
 
-    @GetMapping("/{id}/content") ResponseEntity<FileSystemResource> download(Principal p,HttpServletRequest req,@PathVariable UUID id) {
+    @GetMapping("/{id}/content") ResponseEntity<ByteArrayResource> download(Principal p,HttpServletRequest req,@PathVariable UUID id) {
         var actor=identity.current(p,req);
         if (!actor.role().equals("DRIVER")) actor.require("OWNER","ADMIN","DISPATCHER");
         var row=db.one("""
-            select attempt_id,reconciliation_event_id,loading_route_id,kind,media_type,size_bytes from proof_intents
+            select attempt_id,reconciliation_event_id,loading_route_id,loading_stop_id,handover_stop_id,kind,media_type,size_bytes,sha256 from proof_intents
             where tenant_id=? and id=? and sha256 is not null and erase_requested_at is null
             """,actor.tenant(),id);
         if (actor.role().equals("DRIVER")) outcome(Target.from(row),actor.tenant(),actor.user());
-        var file=storage.path(actor.tenant(),id);
-        if (Files.isSymbolicLink(file.getParent()) || !Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS))
-            throw Problem.unavailable("PROOF_STORAGE_UNAVAILABLE");
+        byte[] bytes;
+        try {
+            bytes=storage.readVerified(actor.tenant(),id,((Number)row.get("size_bytes")).intValue(),row.get("sha256").toString());
+        } catch (IOException error) { throw Problem.unavailable("PROOF_STORAGE_UNAVAILABLE"); }
         var type=row.get("media_type").toString();
         String prefix=signed(row.get("kind").toString())?"signature-":"proof-";
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.parseMediaType(type))
-            .contentLength(((Number)row.get("size_bytes")).longValue())
+            .contentLength(bytes.length)
             .header("Content-Disposition","attachment; filename="+prefix+id+(type.endsWith("jpeg")?".jpg":".png"))
-            .header("X-Content-Type-Options","nosniff").body(new FileSystemResource(file));
+            .header("X-Content-Type-Options","nosniff").body(new ByteArrayResource(bytes));
     }
 
     @PutMapping("/{id}/retention-hold") Map<String,Boolean> hold(Principal p,HttpServletRequest req,@PathVariable UUID id,
@@ -201,6 +223,16 @@ final class Proofs {
                 """,tenant,target.loadingRoute(),user,user);
             return "loaded";
         }
+        if (target.loadingStop()!=null||target.handoverStop()!=null) {
+            db.one("""
+                select s.id from route_stops s join route_versions r on (r.tenant_id,r.id)=(s.tenant_id,s.route_id)
+                  join drivers d on (d.tenant_id,d.id)=(r.tenant_id,r.driver_id)
+                where s.tenant_id=? and s.id=? and r.loaded_at is not null
+                  and (cast(? as uuid) is null or s.returned_at is not null)
+                  and (cast(? as uuid) is null or d.user_id=?)
+                """,tenant,target.id(),target.handoverStop(),user,user);
+            return target.handoverStop()!=null?"returned":"loaded";
+        }
         if (target.attempt()!=null) return db.one("""
             select a.outcome from delivery_attempts a join execution_events e on (e.tenant_id,e.event_id)=(a.tenant_id,a.event_id)
             where a.tenant_id=? and a.id=? and e.user_id=?
@@ -210,9 +242,34 @@ final class Proofs {
             join route_stops s on (s.tenant_id,s.route_id)=(e.tenant_id,e.route_id)
                 and s.id::text=lower(e.payload->>'stop_id') and s.delivery_id::text=lower(e.payload->>'delivery_id')
             where e.tenant_id=? and e.event_id=? and (cast(? as uuid) is null or e.user_id=?) and e.result='RECONCILE'
-              and e.payload->>'type' in ('DELIVERED','FAILED','RESCHEDULED')
+              and e.payload->>'type' in ('DELIVERED','PICKED_UP','FAILED','RESCHEDULED')
               and lower(e.payload->>'attempt_id') ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
             """,tenant,target.reconciliation(),user,user).get("outcome").toString();
+    }
+
+    private void verifyDeclared(UUID tenant,Target target,UUID id,String kind,String hash,String signerCommitment) {
+        var declared=db.optional("""
+            select event_id,kind,sha256,signer_commitment from confirmation_files where tenant_id=? and proof_id=?
+            """,tenant,id);
+        if (declared.isEmpty()) {
+            if (signerCommitment!=null) throw Problem.conflict("PROOF_SIGNER_MISMATCH");
+            return;
+        }
+        UUID event=target.reconciliation();
+        if (target.attempt()!=null)
+            event=(UUID)db.one("select event_id from delivery_attempts where tenant_id=? and id=?",tenant,target.attempt()).get("event_id");
+        var file=declared.get();
+        if (!Objects.equals(event,file.get("event_id")) || !kind.equals(file.get("kind"))) throw Problem.conflict("PROOF_ID_REUSED");
+        if (hash!=null && !hash.equals(file.get("sha256"))) throw Problem.bad("PROOF_DIGEST_MISMATCH");
+        if (hash==null && !Objects.equals(signerCommitment,file.get("signer_commitment")))
+            throw Problem.conflict("PROOF_SIGNER_MISMATCH");
+    }
+
+    private static String signerCommitment(JsonNode body,String kind,String first,String last) {
+        if (!kind.equals("RECEIPT")) throw Problem.bad("INVALID_PROOF_KIND");
+        UUID nonce=Problem.id(body,"signer_nonce");
+        if (nonce.version()!=4 || nonce.variant()!=2) throw Problem.bad("INVALID_SIGNER_NONCE");
+        return Db.sha("routebridge-receipt-signer-v1\n"+nonce+"\n"+first+"\n"+last);
     }
 
     private Target canonical(UUID tenant,Target target) {
@@ -221,7 +278,7 @@ final class Proofs {
             select c.event_id from delivery_attempts a join reconciliation_applications c
               on (c.tenant_id,c.event_id)=(a.tenant_id,a.event_id)
             where a.tenant_id=? and a.id=?
-            """,tenant,target.attempt()).map(row->new Target(null,(UUID)row.get("event_id"),null)).orElse(target);
+            """,tenant,target.attempt()).map(row->new Target(null,(UUID)row.get("event_id"),null,null,null)).orElse(target);
     }
 
     private static void requireActive(Map<String,Object> intent) {
@@ -234,7 +291,7 @@ final class Proofs {
         if (intent.get("erase_requested_at")!=null) throw new Problem(410,"PROOF_ERASURE_QUEUED",Map.of());
     }
 
-    private static boolean signed(String kind) { return Set.of("SIGNATURE","RECEIPT").contains(kind); }
+    private static boolean signed(String kind) { return Set.of("SIGNATURE","RECEIPT","HANDOVER").contains(kind); }
 
     private static String signerName(JsonNode body,String key) {
         String value=Normalizer.normalize(Problem.text(body,key,80),Normalizer.Form.NFC);

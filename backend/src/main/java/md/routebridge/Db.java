@@ -11,6 +11,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.*;
@@ -69,6 +70,14 @@ final class Db {
         });
     }
 
+    void tryLocked(UUID tenant, Runnable action) {
+        tx(() -> {
+            var lock=one("select pg_try_advisory_xact_lock(hashtextextended(cast(? as text), 0)) acquired",tenant);
+            if (Boolean.TRUE.equals(lock.get("acquired"))) action.run();
+            return null;
+        });
+    }
+
     String write(Object value) {
         try { return json.writeValueAsString(value); }
         catch (Exception error) { throw new IllegalStateException("JSON_ENCODE", error); }
@@ -103,8 +112,12 @@ final class Db {
     static String sha(String value) { return sha(value.getBytes(StandardCharsets.UTF_8)); }
 
     static String sha(byte[] value) {
-        try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value)); }
-        catch (Exception error) { throw new IllegalStateException(error); }
+        return HexFormat.of().formatHex(sha256Digest().digest(value));
+    }
+
+    static MessageDigest sha256Digest() {
+        try { return MessageDigest.getInstance("SHA-256"); }
+        catch (NoSuchAlgorithmException error) { throw new IllegalStateException(error); }
     }
 
     static Instant instant(Object value) {

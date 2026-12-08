@@ -1,18 +1,21 @@
 import {lazy,Suspense,useMemo,useState} from 'react'
-import {ChevronRight,Clock3,FileSpreadsheet,Link2,MapPin,Search,Upload} from 'lucide-react'
+import {ChevronRight,Clock3,FileText,FileSpreadsheet,Link2,MapPin,Search,Upload} from 'lucide-react'
 import {ApiError,api,money,post,useQuery} from './api'
 import {Badge,Dialog,Empty,Failure,formatNumber,Loading} from './components'
 import {label,useLanguage,type L} from './i18n'
 import type {Accepted,Connection,Delivery,Job,Profile} from './types'
 import {DeliveryHistoryDialog} from './DeliveryHistoryDialog'
+import {ShipmentDetailDialog} from './ShipmentDetails'
 import {SourceOverlapDialog,type SourceMatchesSummary} from './SourceOverlapDialog'
 const MapView=lazy(()=>import('./MapView'))
 
 const eligibilityValues=['ready','blocked','excluded','cancelled']
-const executionValues=['pending','in_progress','delivered','failed','rescheduled']
+const legacyExecution=['pending','in_progress']
+const stages=['ready','allocated','accepted','loaded','en_route','at_stop','pickup_ready','awaiting_pickup','picked_up','delivered','failed','rescheduled']
 const sizeValues=['small','large','unknown']
-type Filters={status:string;execution:string;source:string;size:string;threshold:string}
-const emptyFilters:Filters={status:'',execution:'',source:'',size:'',threshold:'30'}
+const bulkValues=['oversized','standard','unknown']
+type Filters={status:string;execution:string;source:string;size:string;threshold:string;bulk:string}
+const emptyFilters:Filters={status:'',execution:'',source:'',size:'',threshold:'30',bulk:''}
 const batchLimit=20
 type StagedPin={item:Delivery;lat:number;lon:number}
 
@@ -21,9 +24,10 @@ function savedFilters(key:string):Filters {
     const saved=JSON.parse(localStorage.getItem(key)||'null')
     return {
       status:eligibilityValues.includes(saved?.status)?saved.status:'',
-      execution:executionValues.includes(saved?.execution)?saved.execution:'',
+      execution:[...legacyExecution,...stages].includes(saved?.execution)?saved.execution:'',
       source:typeof saved?.source==='string'&&/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(saved.source)?saved.source:'',
       size:sizeValues.includes(saved?.size)?saved.size:'',
+      bulk:bulkValues.includes(saved?.bulk)?saved.bulk:'',
       threshold:Number(saved?.threshold)>=0.001&&Number(saved?.threshold)<=10000?String(saved.threshold):'30'
     }
   }catch{return emptyFilters}
@@ -41,6 +45,7 @@ export function Deliveries({query,revision,onPin,originalDate,refresh,profile,ov
   const [error,setError]=useState<unknown>()
   const [busy,setBusy]=useState(false)
   const [historyId,setHistoryId]=useState<string|null>(null)
+  const [detailId,setDetailId]=useState<string|null>(null)
   const [sourceReviewId,setSourceReviewId]=useState<string|null>(null)
   const [batch,setBatch]=useState<StagedPin[]>([])
   const [batchMode,setBatchMode]=useState(false)
@@ -53,8 +58,9 @@ export function Deliveries({query,revision,onPin,originalDate,refresh,profile,ov
   const params=new URLSearchParams(query)
   params.set('limit','100')
   if(filters.status)params.set('status',filters.status)
-  if(filters.execution)params.set('execution_state',filters.execution)
+  if(filters.execution)params.set(legacyExecution.includes(filters.execution)?'execution_state':'stage',filters.execution)
   if(filters.source)params.set('source_id',filters.source)
+  if(filters.bulk)params.set('bulk',filters.bulk)
   const grams=Math.round(Number(filters.threshold)*1000)
   const validThreshold=Number.isFinite(grams)&&grams>=1&&grams<=10_000_000
   if(filters.size==='unknown'||filters.size&&validThreshold)params.set('size',filters.size)
@@ -110,7 +116,7 @@ export function Deliveries({query,revision,onPin,originalDate,refresh,profile,ov
         </select></label>
       <label className="inline-field"><span>{l('Execuție','Исполнение')}</span>
         <select value={filters.execution} onChange={e=>updateFilters({...filters,execution:e.target.value})}>
-          <option value="">{l('Toate','Все')}</option>{executionValues.map(status=><option key={status} value={status}>{label(status,l)}</option>)}
+          <option value="">{l('Toate','Все')}</option>{[...legacyExecution,...stages].map(status=><option key={status} value={status}>{label(status,l)}</option>)}
         </select></label>
       <label className="inline-field"><span>{l('Sursă','Источник')}</span>
         <select value={filters.source} onChange={e=>updateFilters({...filters,source:e.target.value})}>
@@ -133,7 +139,14 @@ export function Deliveries({query,revision,onPin,originalDate,refresh,profile,ov
             if(!validThreshold)updateFilters({...filters,threshold:'30'})
           }}/>
       </label>}
-      {(filters.status||filters.execution||filters.source||filters.size)&&<button className="text-button" onClick={()=>updateFilters(emptyFilters)}>
+      <label className="inline-field"><span>{l('Volum și gabarit','Объём и габариты')}</span>
+        <select value={filters.bulk} onChange={event=>updateFilters({...filters,bulk:event.target.value})}>
+          <option value="">{l('Toate','Все')}</option>
+          <option value="oversized">{l('Voluminoase','Крупногабаритные')}</option>
+          <option value="standard">{l('Standard','Стандартные')}</option>
+          <option value="unknown">{l('Gabarit necunoscut','Габариты неизвестны')}</option>
+        </select></label>
+      {(filters.status||filters.execution||filters.source||filters.size||filters.bulk)&&<button className="text-button" onClick={()=>updateFilters(emptyFilters)}>
         {l('Resetează filtrele','Сбросить фильтры')}</button>}
       <span className="small-label">{shown.length} {l('afișate','показано')}</span>
     </div>
@@ -165,7 +178,7 @@ export function Deliveries({query,revision,onPin,originalDate,refresh,profile,ov
         <td role="cell" className="delivery-cash"><span className="delivery-value-label" aria-hidden="true">{l('Ramburs','Наложенный платёж')}</span>
           {row.cod_minor===null?'–':money(row.cod_minor,locale,row.currency||'MDL')}</td>
         <td role="cell" className="delivery-status"><Badge value={row.source_primary_id?'SOURCE_LINKED':
-          row.execution_state==='pending'?row.eligibility_state:row.execution_state}/></td>
+          row.stage||(row.execution_state==='pending'?row.eligibility_state:row.execution_state)}/></td>
         <td role="cell" className="delivery-actions"><div className="row-actions">
           {!row.source_primary_id&&(batchMode?<button className="text-button" disabled={batch.length>=batchLimit&&!batch.some(pin=>pin.item.id===row.id)}
             onClick={()=>setEditingPin(row)}><MapPin size={15}/>
@@ -173,6 +186,8 @@ export function Deliveries({query,revision,onPin,originalDate,refresh,profile,ov
             :<button type="button" className="text-button" onClick={()=>onPin(row)}><MapPin size={15}/>{l('Pin','Точка')}</button>)}
           {!batchMode&&<button type="button" className="text-button" onClick={()=>setSourceReviewId(row.id)}><Link2 size={15}/>
             {l('Surse','Источники')}</button>}
+          <button type="button" className="text-button" onClick={()=>setDetailId(row.id)}><FileText size={15}/>
+            {l('Detalii','Сведения')}</button>
           <button type="button" className="text-button" onClick={()=>setHistoryId(row.id)}><Clock3 size={15}/>{l('Istoric','История')}</button>
           {['failed','rescheduled'].includes(row.execution_state)&&<button className="text-button" onClick={()=>{setItem(row);setRescheduleDate(originalDate)}}>
             {l('Reprogramează','Перенести')}</button>}</div></td></tr>)}</tbody>
@@ -181,6 +196,9 @@ export function Deliveries({query,revision,onPin,originalDate,refresh,profile,ov
       {cursor&&<button className="button secondary" onClick={()=>setPage(null)}>{l('Prima pagină','Первая страница')}</button>}
       {data.data?.next_cursor&&<button className="button secondary" onClick={()=>setPage({key,cursor:data.data?.next_cursor||''})}>{l('Pagina următoare','Следующая страница')}<ChevronRight size={16}/></button>}
     </div>}
+    {detailId&&<ShipmentDetailDialog key={detailId} id={detailId} onClose={()=>setDetailId(null)} onHistory={()=>{
+      setHistoryId(detailId);setDetailId(null)
+    }}/>}
     {historyId&&<DeliveryHistoryDialog key={historyId} id={historyId} timezone={profile.timezone} onClose={()=>setHistoryId(null)}/>}
     {sourceReviewId&&<SourceOverlapDialog key={sourceReviewId} id={sourceReviewId} onClose={()=>setSourceReviewId(null)} onChange={refresh}/>}
     {editingPin&&<PinDialog item={pendingPin?{...editingPin,lat:pendingPin.lat,lon:pendingPin.lon}:editingPin}
@@ -261,6 +279,8 @@ export function FileImportDialog({onClose,onComplete}:{onClose:()=>void;onComple
   const {l}=useLanguage()
   const [file,setFile]=useState<File|null>(null)
   const [extensionSource,setExtensionSource]=useState('')
+  const [extensionConnection,setExtensionConnection]=useState('')
+  const [sourceChoice,setSourceChoice]=useState<string>()
   const [delimiter,setDelimiter]=useState('')
   const [sheet,setSheet]=useState(0)
   const [mapping,setMapping]=useState<Record<string,string>>({})
@@ -278,12 +298,18 @@ export function FileImportDialog({onClose,onComplete}:{onClose:()=>void;onComple
   const [requestKey,setKey]=useState(()=>crypto.randomUUID())
   const result=useQuery<Job>(job?.status_url||null,poll)
   const templates=useQuery<{items:ImportTemplate[]}>('/v1/file-imports/templates',templateRevision)
+  const sources=useQuery<{items:Connection[]}>('/v1/connections')
+  const instances=(sources.data?.items||[]).filter(item=>item.provider==='FILE'&&item.source_instance_key&&
+    item.status==='READY'&&(!extensionSource||item.source_origin===extensionSource))
+  const selectedSource=extensionSource?extensionConnection:(sourceChoice??'')
+  const sourceReady=(!extensionSource||!!selectedSource)&&(!selectedSource||instances.some(item=>item.id===selectedSource))
   const checked=preview&&!job
-  const currentOptions=JSON.stringify({delimiter,sheet,mapping,templateId})
+  const currentOptions=JSON.stringify({delimiter,sheet,mapping,templateId,selectedSource})
   function form(){
     const body=new FormData()
     if(file) body.append('file',file)
     if(extensionSource)body.set('extension_origin',extensionSource)
+    if(selectedSource)body.set('source_instance_id',selectedSource)
     if(templateId)body.set('template_id',templateId)
     else{body.set('delimiter',delimiter);body.set('sheet',String(sheet));body.set('mapping',JSON.stringify(mapping))}
     return body
@@ -315,7 +341,7 @@ export function FileImportDialog({onClose,onComplete}:{onClose:()=>void;onComple
     }catch(error){setError(error)}finally{setBusy(false)}
   }
   async function run(commit:boolean) {
-    if(!file)return
+    if(!file||!sourceReady)return
     setBusy(true);setError(undefined)
     try {
       if(commit){
@@ -329,9 +355,19 @@ export function FileImportDialog({onClose,onComplete}:{onClose:()=>void;onComple
   }
   useImportPoll(job,result.data?.state,setPoll,onComplete)
   return <Dialog title={l('Importă livrări','Импорт доставок')} wide onClose={()=>{if(!busy)onClose()}}>
-    <Failure error={error||result.error||templates.error}/>
+    <Failure error={error||result.error||templates.error||sources.error}/>
     {!job&&<div className="stack compact-stack">
       {extensionSource&&<p className="notice" role="status">{l('Sursa extensiei','Источник расширения')} <bdi>{extensionSource}</bdi></p>}
+      {(!!instances.length||!!extensionSource)&&<label className="field">{l('Contul sau baza de origine','Исходный аккаунт или база')}
+        <select value={selectedSource} disabled={busy||sources.loading||!!extensionSource} onChange={event=>{
+          setSourceChoice(event.target.value);setPreview(null);setError(undefined);setKey(crypto.randomUUID())
+        }}><option value="">{extensionSource?l('Sursa asociată este indisponibilă','Привязанный источник недоступен'):
+          l('Fișiere CSV / XLSX existente','Существующий импорт CSV / XLSX')}</option>
+          {instances.map(item=><option value={item.id} key={item.id}>{item.name} · {item.source_instance_key}</option>)}
+        </select></label>}
+      {extensionSource&&!sourceReady&&!sources.loading&&
+        <p className="notice warn" role="status">{l('Retrimite lotul din extensie folosind codul de asociere al sursei din această firmă.',
+          'Отправьте пакет из расширения повторно с кодом привязки источника этой компании.')}</p>}
       {!!templates.data?.items.length&&<div className="stack compact-stack">
         <label className="field">{l('Șablon de import','Шаблон импорта')}
           <select value={templateId} disabled={busy} onChange={event=>selectTemplate(event.target.value)}>
@@ -349,12 +385,15 @@ export function FileImportDialog({onClose,onComplete}:{onClose:()=>void;onComple
       <label className="file-picker"><FileSpreadsheet size={24}/><span><strong>{file?.name||l('Fișier CSV sau XLSX','Файл CSV или XLSX')}</strong>
         <small>{l('Până la 10 MiB și 10.000 de rânduri, cu un ID stabil pentru fiecare livrare.','До 10 МиБ и 10 000 строк со стабильным идентификатором доставки.')}</small></span>
         <span className="button secondary" aria-hidden="true">{file?l('Schimbă fișierul','Заменить файл'):l('Alege fișierul','Выбрать файл')}</span>
-        <input type="file" className="sr-only" accept=".csv,.xlsx" disabled={busy} data-routebridge-extension-import
+        <input type="file" className="sr-only" accept=".csv,.xlsx" disabled={busy} data-routebridge-extension-import="scoped"
           aria-label={file?l('Schimbă fișierul','Заменить файл'):l('Alege fișierul','Выбрать файл')}
           onChange={e=>{
             const selected=e.target.files?.[0]||null
             const source=e.target.dataset.extensionSource||''
+            setExtensionConnection(e.target.dataset.extensionConnection||'')
+            setSourceChoice(undefined)
             delete e.target.dataset.extensionSource
+            delete e.target.dataset.extensionConnection
             if(source)selectTemplate('')
             setExtensionSource(source)
             setFile(selected);setError(undefined);setTemplateSaved(false);setPreview(null);setSheet(0);setMapping({});setKey(crypto.randomUUID())
@@ -396,8 +435,8 @@ export function FileImportDialog({onClose,onComplete}:{onClose:()=>void;onComple
         {templateSaved&&<p className="notice good" role="status">{l('Șablonul a fost salvat pentru firmă.','Шаблон сохранён для компании.')}</p>}
       </>}
       <div className="form-actions split">
-        <button className="button secondary" onClick={()=>void run(false)} disabled={!file||busy}>{l('Previzualizează','Предпросмотр')}</button>
-        {checked&&<button className="button primary" onClick={()=>void run(true)} disabled={busy||!preview.total||previewOptions!==currentOptions}><Upload size={17}/>{l('Pornește importul','Начать импорт')}</button>}
+        <button className="button secondary" onClick={()=>void run(false)} disabled={!file||!sourceReady||busy}>{l('Previzualizează','Предпросмотр')}</button>
+        {checked&&<button className="button primary" onClick={()=>void run(true)} disabled={busy||!sourceReady||!preview.total||previewOptions!==currentOptions}><Upload size={17}/>{l('Pornește importul','Начать импорт')}</button>}
       </div>
     </div>}
     {job&&!result.data?.result&&<div className="panel-pad"><Badge value={result.data?.state||'QUEUED'}/>{result.data?.error_code&&<p>{label(result.data.error_code,l)}</p>}</div>}

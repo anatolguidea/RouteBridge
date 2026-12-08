@@ -18,11 +18,22 @@ final class PlanValidator {
             String id=route.path("vehicle").asText();
             JsonNode vehicle=vehicleById.get(id);
             require(vehicle!=null && used.add(id) && route.path("stops").isArray() && !route.path("stops").isEmpty());
+            JsonNode matrix=Roads.profileMatrix(problem,Roads.vehicleProfile(vehicle));
             int start=integer(route,"start"), finish=integer(route,"end");
             require(start>=integer(vehicle,"start") && finish<=integer(vehicle,"end") && finish>=start);
             int nextReady=start+integer(vehicle,"loading_seconds"), previous=0;
             require(noOverlap(start,nextReady,vehicle));
             long grams=0,volume=0,meters=0;
+            var inVehicle=new HashSet<String>();
+            for (JsonNode visit:route.path("stops")) {
+                var stop=stopById.get(visit.path("id").asText());
+                require(stop!=null && stop.path("grams").isIntegralNumber() && stop.path("grams").asLong()>=0);
+                if (!stop.has("activity_type")) {
+                    grams+=stop.path("grams").asLong();
+                    volume+=stop.path("volume_cm3").asLong();
+                }
+            }
+            checkLoad(vehicle,grams,volume);
             for (JsonNode visit:route.path("stops")) {
                 String stopId=visit.path("id").asText();
                 JsonNode stop=stopById.get(stopId);
@@ -31,18 +42,22 @@ final class PlanValidator {
                 int node=integer(stop,"node"), eta=integer(visit,"eta"), end=integer(visit,"service_end");
                 require(eta>=integer(stop,"earliest") && eta<=integer(stop,"latest"));
                 require(end==eta+integer(stop,"service_seconds") && noOverlap(eta,end,vehicle));
-                verifyLeg(problem,vehicle,previous,node,nextReady,eta);
-                meters+=edge(problem,"distances",previous,node);
-                grams+=stop.path("grams").asLong(-1);
-                if (!vehicle.path("capacity_cm3").isNull()) require(stop.path("volume_cm3").isIntegralNumber());
-                volume+=stop.path("volume_cm3").asLong(0);
+                verifyLeg(matrix,vehicle,previous,node,nextReady,eta);
+                meters+=edge(matrix,"distances",previous,node);
+                String activity=stop.path("activity_type").asText("delivery");
+                int change="pickup".equals(activity)?1:-1;
+                if ("pickup".equals(activity)) require(inVehicle.add(stopId));
+                if ("dropoff".equals(activity)) require(inVehicle.remove(stop.path("paired_stop").asText()));
+                require(vehicle.path("capacity_cm3").isNull() || stop.path("volume_cm3").isIntegralNumber());
+                grams+=change*stop.path("grams").asLong();
+                volume+=change*stop.path("volume_cm3").asLong();
+                checkLoad(vehicle,grams,volume);
                 previous=node;
                 nextReady=end;
             }
-            verifyLeg(problem,vehicle,previous,0,nextReady,finish);
-            meters+=edge(problem,"distances",previous,0);
-            require(grams<=vehicle.path("capacity_grams").asLong(-1));
-            require(vehicle.path("capacity_cm3").isNull() || volume<=vehicle.path("capacity_cm3").asLong(-1));
+            verifyLeg(matrix,vehicle,previous,0,nextReady,finish);
+            meters+=edge(matrix,"distances",previous,0);
+            require(inVehicle.isEmpty() && grams==0 && volume==0);
             require(meters==route.path("distance_meters").asLong(-1));
             require(finish-start==integer(route,"duration_seconds"));
             long cost=meters*vehicle.path("cost_per_km_minor").asLong()*3
@@ -60,6 +75,11 @@ final class PlanValidator {
         require(visited.size()+skipped.size()==stopById.size());
         long omission=skipped.stream().mapToLong(id->stopById.get(id).path("skip_penalty_scaled").asLong()).sum();
         require(total+omission==solution.path("objective_scaled").asLong(-1));
+    }
+
+    private static void checkLoad(JsonNode vehicle,long grams,long volume) {
+        require(grams>=0 && grams<=vehicle.path("capacity_grams").asLong(-1));
+        require(volume>=0 && (vehicle.path("capacity_cm3").isNull() || volume<=vehicle.path("capacity_cm3").asLong(-1)));
     }
 
     private static void verifyLeg(JsonNode p,JsonNode v,int previous,int next,int ready,int until) {

@@ -63,7 +63,7 @@ final class Execution {
     private List<Map<String,Object>> routes(UUID tenant,LocalDate date,UUID driverUser) {
         var rows=db.rows("""
             select r.id,r.series_id,r.plan_id,p.draft_revision plan_revision,r.route_date,r.state,r.version,r.published_at,r.downloaded_at,r.accepted_at,
-              r.loaded_at,r.completed_at,r.estimate,r.geometry,v.name vehicle_name,v.plate,d.name driver_name,
+              r.loaded_at,r.completed_at,r.estimate,r.geometry,shift.round_label,shift.start_time round_start,shift.end_time round_end,v.name vehicle_name,v.plate,d.name driver_name,
               (m.active and u.active and m.role='DRIVER') driver_access,
               case when cast(? as uuid) is null then (
                 select e.received_at from execution_events e
@@ -73,7 +73,8 @@ final class Execution {
               ) end last_courier_event_at,
               coalesce(p.snapshot->>'timezone',t.timezone) timezone,
               (p.snapshot->'replacement'->>'route_version')::int replaces_route_version
-            from route_versions r join drivers d on (d.tenant_id,d.id)=(r.tenant_id,r.driver_id)
+            from route_versions r join shifts shift on (shift.tenant_id,shift.id)=(r.tenant_id,r.shift_id)
+             join drivers d on (d.tenant_id,d.id)=(r.tenant_id,r.driver_id)
              join vehicles v on (v.tenant_id,v.id)=(r.tenant_id,r.vehicle_id)
              join memberships m on (m.tenant_id,m.user_id)=(d.tenant_id,d.user_id)
              join users u on u.id=d.user_id
@@ -81,7 +82,7 @@ final class Execution {
              join tenants t on t.id=r.tenant_id
             where r.tenant_id=? and r.route_date=? and r.state<>'withdrawn'
               and (cast(? as uuid) is null or (d.user_id=? and m.active and u.active and m.role='DRIVER'))
-            order by v.name,r.id
+            order by shift.start_time,v.name,r.id
             """,driverUser,tenant,date,driverUser,driverUser);
         for (var route:rows) {
             if (driverUser!=null) route.remove("last_courier_event_at");
@@ -89,18 +90,33 @@ final class Execution {
             route.put("estimate",db.read(route.get("estimate")));
             var stops=db.rows("""
                 select s.id,s.position,s.eta,s.service_end,s.delivery_id,s.remaining_grams,s.active,s.planned_grams,s.returned_at,
-                  s.window_rule_snapshot,s.window_start_at,s.window_end_at,started.started_at service_started_at,
-                  ST_Y(s.point) lat,ST_X(s.point) lon,d.contact_name,d.phone,d.instructions,d.execution_state,
-                  d.eligibility_state,d.cod_minor,d.currency,s.address_snapshot raw_text, d.exception,
+                  s.window_rule_snapshot,s.window_start_at,s.window_end_at,op.started_at service_started_at,
+                  op.departed_at,op.stage,op.custody,s.evidence_policy,s.activity_type,s.pickup_stop_id,docs.status documentation_status,docs.exception documentation_exception,
+                  ST_Y(s.point) lat,ST_X(s.point) lon,s.commercial_snapshot commercial,
+                  case when s.commercial_snapshot is null then d.contact_name else s.commercial_snapshot#>>'{recipient,name}' end contact_name,
+                  case when s.commercial_snapshot is null then d.phone else s.commercial_snapshot#>>'{recipient,phone}' end phone,
+                  case when s.commercial_snapshot is null then d.instructions else s.commercial_snapshot#>>'{recipient,instructions}' end instructions,
+                  d.execution_state,
+                  d.eligibility_state,
+                  case when jsonb_exists(s.commercial_snapshot,'cod_minor') then (s.commercial_snapshot->>'cod_minor')::bigint else d.cod_minor end cod_minor,
+                  case when jsonb_exists(s.commercial_snapshot,'currency') then s.commercial_snapshot->>'currency' else d.currency end currency,s.address_snapshot raw_text, d.exception,
                   e.id attempt_id,e.reason attempt_reason,e.outcome attempt_outcome,c.event_id reconciled_event_id,
                   (select x.reason from route_exceptions x where x.tenant_id=s.tenant_id and x.stop_id=s.id
                     and x.resolved_at is null order by x.created_at desc limit 1) route_issue
                 from route_stops s join deliveries d on (d.tenant_id,d.id)=(s.tenant_id,s.delivery_id)
                 left join delivery_attempts e on (e.tenant_id,e.stop_id)=(s.tenant_id,s.id)
+                left join delivery_documentation docs on (docs.tenant_id,docs.event_id)=(e.tenant_id,e.event_id)
                 left join reconciliation_applications c on (c.tenant_id,c.event_id)=(e.tenant_id,e.event_id)
-                left join route_stop_service_starts started on (started.tenant_id,started.stop_id)=(s.tenant_id,s.id)
+                join route_stop_operation op on (op.tenant_id,op.id)=(s.tenant_id,s.id)
                 where s.tenant_id=? and s.route_id=? order by s.position
                 """,tenant,route.get("id"));
+            stops.forEach(stop->{
+                var commercial=db.read(stop.get("commercial"));
+                if (driverUser!=null && commercial instanceof com.fasterxml.jackson.databind.node.ObjectNode client) {
+                    client.remove(List.of("provenance","commercial_hash","source_url"));
+                }
+                stop.put("commercial",commercial);
+            });
             route.put("stops",stops);
             route.put("cargo",route.get("loaded_at")==null?null:cargo(stops));
             if (driverUser==null) route.put("measurement",db.optional("""
@@ -115,6 +131,7 @@ final class Execution {
         int onboard=0,unknown=0,unverified=0;
         long knownWeight=0;
         for (var stop:stops) {
+            if ("pickup".equals(stop.get("activity_type")) || "sender".equals(stop.get("custody"))) continue;
             if (stop.get("returned_at")!=null) {
                 stop.put("cargo_status","RETURNED");
             } else if ("delivered".equals(stop.get("attempt_outcome"))) {
@@ -187,9 +204,9 @@ final class Execution {
         try { occurred=OffsetDateTime.parse(Problem.text(item,"occurred_at",80)).toInstant(); }
         catch (DateTimeException error) { throw Problem.bad("INVALID_EVENT_TIME"); }
         long version=Problem.integer(item,"route_version",1,1_000_000_000L);
-        Problem.integer(item,"sequence",1,Long.MAX_VALUE);
+        long sequence=Problem.integer(item,"sequence",1,Long.MAX_VALUE);
         String kind=Problem.text(item,"type",30);
-        if (!Set.of("DOWNLOADED","ACCEPTED","LOADED","SERVICE_STARTED","DELIVERED","FAILED","RESCHEDULED").contains(kind))
+        if (!Set.of("DOWNLOADED","ACCEPTED","LOADED","EN_ROUTE","SERVICE_STARTED","DELIVERED","PICKED_UP","FAILED","RESCHEDULED").contains(kind))
             throw Problem.bad("INVALID_EVENT_TYPE");
         if (((Number)r.get("version")).intValue()!=version || Set.of("withdrawn","completed").contains(r.get("state"))) {
             return store(actor,device,event,route,item,hash,"RECONCILE","ROUTE_VERSION_OR_STATE_CHANGED");
@@ -201,20 +218,31 @@ final class Execution {
         if (kind.equals("ACCEPTED")) {
             if ("revision_required".equals(r.get("state"))) return store(actor,device,event,route,item,hash,"RECONCILE","ROUTE_NEEDS_REVISION");
             db.run("update route_versions set downloaded_at=coalesce(downloaded_at,now()),accepted_at=coalesce(accepted_at,now()) where tenant_id=? and id=?",t,route);
+            if (r.get("accepted_at")==null) crm.enqueueRouteStages(t,List.of(route));
             return store(actor,device,event,route,item,hash,"ACCEPTED",null);
         }
         if (kind.equals("LOADED")) {
             if (!"published".equals(r.get("state")) || r.get("accepted_at")==null)
                 return store(actor,device,event,route,item,hash,"RECONCILE","ROUTE_NOT_ACCEPTED");
+            if (r.get("loaded_at")==null && db.optional("""
+                select sibling.id from route_versions present join route_versions sibling
+                  on sibling.tenant_id=present.tenant_id and sibling.route_date=present.route_date
+                    and (sibling.vehicle_id=present.vehicle_id or sibling.driver_id=present.driver_id)
+                where present.tenant_id=? and present.id=? and sibling.id<>present.id
+                  and sibling.state in ('published','revision_required') and sibling.loaded_at is not null limit 1
+                """,t,route).isPresent()) throw Problem.conflict("PREVIOUS_ROUND_OPEN");
             db.run("update route_versions set loaded_at=coalesce(loaded_at,now()) where tenant_id=? and id=?",t,route);
+            if (r.get("loaded_at")==null) crm.enqueueRouteStages(t,List.of(route));
             return store(actor,device,event,route,item,hash,"ACCEPTED",null);
         }
 
         UUID stop=Problem.id(item,"stop_id"),delivery=Problem.id(item,"delivery_id");
-        boolean serviceStart="SERVICE_STARTED".equals(kind);
-        UUID attempt=serviceStart?null:Problem.id(item,"attempt_id");
+        boolean checkpoint=Set.of("EN_ROUTE","SERVICE_STARTED").contains(kind);
+        UUID attempt=checkpoint?null:Problem.id(item,"attempt_id");
         var row=db.one("""
-            select s.active,d.cod_minor,d.currency,d.eligibility_state,d.execution_state,
+            select s.active,s.activity_type,s.pickup_stop_id,d.cod_minor,d.currency,d.eligibility_state,d.execution_state,
+              exists(select 1 from delivery_attempts picked where picked.tenant_id=s.tenant_id and picked.stop_id=s.pickup_stop_id
+                and picked.outcome='picked_up') has_pickup,
               exists(select 1 from route_exceptions e where e.tenant_id=s.tenant_id and e.stop_id=s.id and e.resolved_at is null) has_issue
             from route_stops s join deliveries d on (d.tenant_id,d.id)=(s.tenant_id,s.delivery_id)
             where s.tenant_id=? and s.id=? and s.route_id=? and d.id=?
@@ -223,20 +251,40 @@ final class Execution {
             || !row.get("eligibility_state").equals("ready") || Boolean.TRUE.equals(row.get("has_issue")))
             return store(actor,device,event,route,item,hash,"RECONCILE","DELIVERY_OR_ASSIGNMENT_CHANGED");
 
+        String activity=row.get("activity_type").toString();
+        if ((kind.equals("DELIVERED") && activity.equals("pickup")) || (kind.equals("PICKED_UP") && !activity.equals("pickup")))
+            throw Problem.bad("INVALID_ACTIVITY_OUTCOME");
+        if (activity.equals("dropoff") && !Boolean.TRUE.equals(row.get("has_pickup")) && !Set.of("FAILED","RESCHEDULED").contains(kind)) {
+            if (kind.equals("DELIVERED") && earlierPickupForReview(actor,route,device,(UUID)row.get("pickup_stop_id"),version,sequence))
+                return store(actor,device,event,route,item,hash,"RECONCILE","PICKUP_AWAITING_RECONCILIATION");
+            throw Problem.conflict("PICKUP_REQUIRED");
+        }
         var previous=db.optional("select id from delivery_attempts where tenant_id=? and (stop_id=? or id=?) limit 1",t,stop,attempt);
         if (previous.isPresent() || "delivered".equals(row.get("execution_state")))
             return store(actor,device,event,route,item,hash,"RECONCILE","ATTEMPT_ALREADY_RECORDED");
 
-        if (serviceStart) {
+        if ("EN_ROUTE".equals(kind)) {
+            if (db.optional("select 1 from route_stop_service_starts where tenant_id=? and stop_id=?",t,stop).isPresent())
+                throw Problem.conflict("SERVICE_ALREADY_STARTED");
+            var accepted=store(actor,device,event,route,item,hash,"ACCEPTED",null);
+            db.run("""
+                insert into route_stop_departures(tenant_id,stop_id,event_id,departed_at)
+                values(?,?,?,?) on conflict(tenant_id,stop_id) do nothing
+                """,t,stop,event,Timestamp.from(occurred));
+            crm.enqueueProjection(t,delivery,false);
+            return accepted;
+        }
+        if ("SERVICE_STARTED".equals(kind)) {
             var accepted=store(actor,device,event,route,item,hash,"ACCEPTED",null);
             db.run("""
                 insert into route_stop_service_starts(tenant_id,stop_id,event_id,started_at)
                 values(?,?,?,?) on conflict(tenant_id,stop_id) do nothing
                 """,t,stop,event,Timestamp.from(occurred));
+            crm.enqueueProjection(t,delivery,false);
             return accepted;
         }
 
-        String reason="DELIVERED".equals(kind)?null:Problem.text(item,"reason",400);
+        String reason=Set.of("DELIVERED","PICKED_UP").contains(kind)?null:Problem.text(item,"reason",400);
         Long paid=Imports.number(item,"cash_minor",100_000_000_000L);
         String method=paymentMethod(item);
         Long due=row.get("cod_minor")==null?null:((Number)row.get("cod_minor")).longValue();
@@ -251,25 +299,52 @@ final class Execution {
         return accepted;
     }
 
+    private boolean earlierPickupForReview(Identity.Actor actor,UUID route,UUID device,UUID pickupStop,long version,long sequence) {
+        return db.optional("""
+            select e.event_id
+            from execution_events e join route_stops pickup on (pickup.tenant_id,pickup.route_id)=(e.tenant_id,e.route_id)
+            where e.tenant_id=? and e.route_id=? and e.user_id=? and e.device_id=? and e.result='RECONCILE'
+              and pickup.id=? and pickup.activity_type='pickup' and e.payload->>'type'='PICKED_UP'
+              and lower(e.payload->>'stop_id')=pickup.id::text and lower(e.payload->>'delivery_id')=pickup.delivery_id::text
+              and e.payload->'route_version'=to_jsonb(cast(? as bigint)) and e.payload->'sequence'<to_jsonb(cast(? as bigint))
+            limit 1
+            """,actor.tenant(),route,actor.user(),device,pickupStop,version,sequence).isPresent();
+    }
+
     void recordAttempt(UUID tenant,Attempt attempt,Collected cash) {
+        var delivery=db.one("""
+            update deliveries set execution_state=?,version=version+1,updated_at=now() where tenant_id=? and id=? returning version
+            """,attempt.outcome(),tenant,attempt.delivery());
         db.run("""
-            insert into delivery_attempts(tenant_id,id,delivery_id,stop_id,event_id,occurred_at,outcome,reason)
-            values(?,?,?,?,?,?,?,?)
-            """,tenant,attempt.id(),attempt.delivery(),attempt.stop(),attempt.event(),Timestamp.from(attempt.occurred()),attempt.outcome(),attempt.reason());
-        db.run("update deliveries set execution_state=?,version=version+1,updated_at=now() where tenant_id=? and id=?",
-            attempt.outcome(),tenant,attempt.delivery());
+            insert into delivery_attempts(tenant_id,id,delivery_id,stop_id,event_id,occurred_at,outcome,reason,applied_revision)
+            values(?,?,?,?,?,?,?,?,?)
+            """,tenant,attempt.id(),attempt.delivery(),attempt.stop(),attempt.event(),Timestamp.from(attempt.occurred()),
+            attempt.outcome(),attempt.reason(),delivery.get("version"));
         if (cash!=null) db.run("""
             insert into cash_transactions(tenant_id,id,delivery_id,attempt_id,actor_id,amount_minor,currency,type,payment_method)
             values(?,?,?,?,?,?,?,'COLLECTED',?)
             """,tenant,UUID.randomUUID(),attempt.delivery(),attempt.id(),cash.actor(),cash.amount(),cash.currency(),cash.method());
-        crm.enqueueProjection(tenant,attempt.delivery(),attempt.outcome());
+        crm.enqueueProjection(tenant,attempt.delivery(),true);
     }
 
     private Map<String,Object> store(Identity.Actor a,UUID device,UUID event,UUID route,JsonNode item,String hash,String state,String reason) {
+        String kind=item.path("type").asText();
+        DeliveryConfirmation.Declaration declaration=null;
+        if (Set.of("DELIVERED","PICKED_UP").contains(kind)) {
+            UUID stop=Problem.id(item,"stop_id"),delivery=Problem.id(item,"delivery_id");
+            var policy=db.optional("""
+                select evidence_policy,commercial_snapshot from route_stops where tenant_id=? and id=? and route_id=? and delivery_id=?
+                """,a.tenant(),stop,route,delivery);
+            if (policy.isPresent()) {
+                declaration=DeliveryConfirmation.declare(db,a.tenant(),item,kind,policy.get().get("evidence_policy").toString());
+                DeliveryConfirmation.verifyQuantities(db,item,policy.get());
+            }
+        } else if (item.has("confirmation")) throw Problem.bad("INVALID_CONFIRMATION");
         db.run("""
             insert into execution_events(tenant_id,event_id,device_id,user_id,route_id,payload,payload_hash,result,reason)
             values(?,?,?,?,?,cast(? as jsonb),?,?,?)
             """,a.tenant(),event,device,a.user(),route,db.write(item),hash,state,reason);
+        if (declaration!=null) declaration.save(db,a.tenant(),event);
         return result(event,state,reason);
     }
 
@@ -306,6 +381,7 @@ final class Execution {
             if ("withdrawn".equals(r.get("state"))) return null;
             db.run("update route_versions set state='withdrawn',version=version+1 where tenant_id=? and id=?",a.tenant(),id);
             db.run("update route_stops set active=false where tenant_id=? and route_id=?",a.tenant(),id);
+            crm.enqueueRouteStages(a.tenant(),List.of(id));
             db.audit(a.tenant(),a.user(),"ROUTE_WITHDRAWN",id,Map.of());
             return null;
         });
@@ -320,8 +396,13 @@ final class Execution {
             if (route.get("loaded_at")==null) throw Problem.conflict("ROUTE_HAS_UNRESOLVED_STOPS");
             var pending=db.one("""
                 select count(*) onboard_stops from route_stops s where s.tenant_id=? and s.route_id=?
-                  and s.active and s.returned_at is null and not exists (
-                    select 1 from delivery_attempts d where (d.tenant_id,d.stop_id)=(s.tenant_id,s.id) and d.outcome='delivered'
+                  and s.active and s.returned_at is null
+                  and (s.activity_type<>'dropoff' or exists (
+                    select 1 from delivery_attempts a where (a.tenant_id,a.stop_id)=(s.tenant_id,s.pickup_stop_id) and a.outcome='picked_up'
+                  ) or not exists (select 1 from delivery_attempts a where (a.tenant_id,a.stop_id)=(s.tenant_id,s.pickup_stop_id)))
+                  and not exists (
+                    select 1 from delivery_attempts d where (d.tenant_id,d.stop_id)=(s.tenant_id,s.id)
+                      and (d.outcome='delivered' or s.activity_type='pickup')
                   )
                 """,a.tenant(),id);
             if (((Number)pending.get("onboard_stops")).longValue()>0)
@@ -339,7 +420,8 @@ final class Execution {
         String reason=Problem.text(body,"reason",400);
         db.locked(a.tenant(),()->{
             var row=db.one("""
-                select s.active,s.delivery_id,s.returned_at,r.loaded_at,r.state,d.execution_state,e.outcome from route_stops s
+                select s.active,s.delivery_id,s.returned_at,r.loaded_at,r.state,d.execution_state,e.outcome,op.custody,s.activity_type
+                from route_stops s join route_stop_operation op on (op.tenant_id,op.id)=(s.tenant_id,s.id)
                 join route_versions r on (r.tenant_id,r.id)=(s.tenant_id,s.route_id)
                 join deliveries d on (d.tenant_id,d.id)=(s.tenant_id,s.delivery_id)
                 left join delivery_attempts e on (e.tenant_id,e.stop_id)=(s.tenant_id,s.id)
@@ -347,7 +429,8 @@ final class Execution {
                 """,a.tenant(),route,stop);
             if (row.get("returned_at")!=null) return null;
             if (!Boolean.TRUE.equals(row.get("active")) || row.get("loaded_at")==null || "withdrawn".equals(row.get("state"))
-                || "delivered".equals(row.get("execution_state")) || "delivered".equals(row.get("outcome")))
+                || "delivered".equals(row.get("execution_state")) || "delivered".equals(row.get("outcome")) || "pickup".equals(row.get("activity_type"))
+                || !"courier".equals(row.get("custody")))
                 throw Problem.conflict("STOP_CANNOT_RETURN");
             db.run("update route_stops set active=false,returned_at=clock_timestamp() where tenant_id=? and id=?",a.tenant(),stop);
             db.run("""
@@ -355,6 +438,7 @@ final class Execution {
                 """,a.tenant(),stop);
             db.run("update deliveries set exception='RETURNED',version=version+1,updated_at=now() where tenant_id=? and id=?",
                 a.tenant(),row.get("delivery_id"));
+            crm.enqueueProjection(a.tenant(),(UUID)row.get("delivery_id"),false);
             db.audit(a.tenant(),a.user(),"STOP_RETURNED",stop,Map.of("reason",reason,"route_id",route));
             return null;
         });
@@ -385,6 +469,7 @@ final class Execution {
                 update deliveries set execution_state='pending',delivery_date=?,version=version+1,exception=null,updated_at=now()
                 where tenant_id=? and id=?
                 """,date,a.tenant(),id);
+            crm.enqueueProjection(a.tenant(),id,false);
             db.audit(a.tenant(),a.user(),"DELIVERY_RESCHEDULED",id,Map.of("date",date.toString()));
             return Map.of("id",id,"date",date);
         });

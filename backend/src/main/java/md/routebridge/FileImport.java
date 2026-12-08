@@ -28,7 +28,9 @@ import java.util.zip.ZipInputStream;
 final class FileImport {
     private static final List<String> FIELDS=List.of("source_record_id","delivery_key","delivery_date","address","locality",
         "weight_grams","volume_cm3","window_start","window_end","service_seconds","source_status","operation",
-        "cod_minor","currency","contact_name","phone","instructions","weight_kg","required","window_rule");
+        "cod_minor","currency","contact_name","phone","instructions","weight_kg","required","window_rule",
+        "source_revision","source_updated_at","order_number","source_url","package_category","recipient_company","items_json",
+        "length_mm","width_mm","height_mm","activity_type","pickup_delivery_key");
     private final Db db;
     private final Imports imports;
     private final Identity identity;
@@ -102,15 +104,19 @@ final class FileImport {
         @RequestParam MultipartFile file,@RequestParam(defaultValue="") String delimiter,
         @RequestParam(defaultValue="0") int sheet,@RequestParam(defaultValue="{}") String mapping,
         @RequestParam(name="template_id",required=false) UUID templateId,
-        @RequestParam(name="extension_origin",defaultValue="") String extensionOrigin) {
+        @RequestParam(name="extension_origin",defaultValue="") String extensionOrigin,
+        @RequestParam(name="source_instance_id",required=false) UUID sourceInstanceId) {
         var actor=identity.current(p,req);
         actor.require("OWNER","ADMIN","DISPATCHER");
-        if (!extensionOrigin.isEmpty()) verifyExtensionOrigin(extensionOrigin);
+        URI origin=extensionOrigin.isEmpty()?null:verifyExtensionOrigin(extensionOrigin);
+        verifySource(actor.tenant(),sourceInstanceId,origin);
         return withParser(actor.tenant(),()->{
             var input=open(actor.tenant(),file,delimiter,sheet,mapping,templateId);
             Sheet result=input.sheet;
-            var samples=result.rows.stream().limit(20).map(row -> Map.of(
-                "row",row.line,"source",row.values,"normalized",normalize(row,input.mapping,input.usesTemplate))).toList();
+            var samples=result.rows.stream().limit(20).map(row -> {
+                var item=normalize(row,input.mapping,input.usesTemplate);
+                return Map.of("row",row.line,"source",row.values,"normalized",item,"field_provenance",origins(row,input,item));
+            }).toList();
             return Map.of("headers",result.headers,"sheet_names",result.sheets,"format",result.format,
                 "total",result.rows.size(),"samples",samples,"fields",FIELDS,"mapping",input.mapping);
         });
@@ -120,19 +126,26 @@ final class FileImport {
         @RequestParam MultipartFile file,@RequestParam(defaultValue="") String delimiter,
         @RequestParam(defaultValue="0") int sheet,@RequestParam(defaultValue="{}") String mapping,
         @RequestParam(name="template_id",required=false) UUID templateId,
-        @RequestParam(name="extension_origin",defaultValue="") String extensionOrigin) {
+        @RequestParam(name="extension_origin",defaultValue="") String extensionOrigin,
+        @RequestParam(name="source_instance_id",required=false) UUID sourceInstanceId) {
         Jobs.requireKey(key);
         var actor=identity.current(p,req);
         actor.require("OWNER","ADMIN","DISPATCHER");
         URI origin=extensionOrigin.isEmpty()?null:verifyExtensionOrigin(extensionOrigin);
+        verifySource(actor.tenant(),sourceInstanceId,origin);
         return withParser(actor.tenant(),()->{
             var input=open(actor.tenant(),file,delimiter,sheet,mapping,templateId);
             var items=db.json.createArrayNode();
-            input.sheet.rows.forEach(row -> items.add(normalize(row,input.mapping,input.usesTemplate)));
+            var provenance=db.json.createArrayNode();
+            for (var row:input.sheet.rows) {
+                var item=normalize(row,input.mapping,input.usesTemplate);
+                items.add(item);
+                provenance.add(origins(row,input,item));
+            }
             UUID job=db.tx(()->{
-                UUID connection=origin==null?imports.fileConnection(actor.tenant()):imports.fileConnection(actor.tenant(),
+                UUID connection=sourceInstanceId!=null?sourceInstanceId:origin==null?imports.fileConnection(actor.tenant()):imports.fileConnection(actor.tenant(),
                     "extension:"+origin,"Extensie · "+origin.getAuthority());
-                return imports.queue(actor.tenant(),connection,key,items,true);
+                return imports.queue(actor.tenant(),connection,key,items,true,null,provenance);
             });
             return ImportApi.accepted(job,"import-batches");
         });
@@ -148,7 +161,17 @@ final class FileImport {
         }
     }
 
-    private static URI verifyExtensionOrigin(String value) {
+    private void verifySource(UUID tenant,UUID source,URI origin) {
+        if (source==null) return;
+        var settings=db.one("""
+            select source_origin from connections where tenant_id=? and id=? and provider='FILE'
+              and source_instance_key is not null and status='READY'
+            """,tenant,source);
+        if (origin!=null && !origin.toString().equals(settings.get("source_origin")))
+            throw Problem.bad("SOURCE_ORIGIN_MISMATCH");
+    }
+
+    static URI verifyExtensionOrigin(String value) {
         try {
             URI uri=URI.create(value);
             if (value.length()<=250 && Set.of("http","https").contains(uri.getScheme()) && uri.getHost()!=null
@@ -202,6 +225,12 @@ final class FileImport {
         result.put("source_record_id",id).put("delivery_key",field.apply("delivery_key").isBlank()?"main":field.apply("delivery_key"))
             .put("operation",operation);
         if (id.isBlank()) return result.put("_error","STABLE_ID_REQUIRED");
+        String revision=field.apply("source_revision"),updated=field.apply("source_updated_at");
+        if (!revision.isBlank() || !updated.isBlank()) {
+            if (revision.isBlank() || updated.isBlank()) return result.put("_error","SOURCE_REVISION_AND_TIME_REQUIRED");
+            try {result.put("source_revision",Long.parseLong(revision)).put("source_updated_at",updated);}
+            catch (NumberFormatException invalid) {return result.put("_error","INVALID_SOURCE_REVISION");}
+        }
         if (operation.equals("cancel")) return result;
         result.put("mode","full_snapshot").put("delivery_date",field.apply("delivery_date"));
         result.put("source_status",field.apply("source_status").isBlank()?"ready_for_delivery":field.apply("source_status"));
@@ -209,13 +238,30 @@ final class FileImport {
         if (!field.apply("locality").isBlank()) address.put("locality",field.apply("locality"));
         if (!field.apply("window_start").isBlank() || !field.apply("window_end").isBlank())
             result.putObject("window").put("start",field.apply("window_start")).put("end",field.apply("window_end"));
-        for (String key:List.of("contact_name","phone","instructions","window_rule")) {
+        for (String key:List.of("contact_name","phone","instructions","window_rule","order_number","source_url","package_category",
+            "activity_type","pickup_delivery_key")) {
             var value=field.apply(key);
             if (key.equals("phone") && value.startsWith("'+") && value.substring(2).matches("[0-9 ()-]{4,35}"))
                 value=value.substring(1);
             if (!value.isBlank()) result.put(key,value);
         }
+        String company=field.apply("recipient_company");
+        if (!company.isBlank()) result.putObject("recipient").put("company",company);
+        String items=field.apply("items_json");
+        if (!items.isBlank()) {
+            if (items.length()>32_767) return result.put("_error","INVALID_ORDER_ITEMS");
+            try {
+                var lines=db.json.readTree(items);
+                if (!lines.isArray()||lines.size()>200) return result.put("_error","INVALID_ORDER_ITEMS");
+                result.set("items",lines);
+            } catch (IOException invalid) {return result.put("_error","INVALID_ORDER_ITEMS");}
+        }
         try {
+            var dimensions=List.of("length","width","height");
+            if (dimensions.stream().anyMatch(value->!field.apply(value+"_mm").isBlank())) {
+                var output=result.putObject("dimensions_mm");
+                for (String value:dimensions) output.put(value,Integer.parseInt(field.apply(value+"_mm")));
+            }
             for (String key:List.of("weight_grams","volume_cm3","service_seconds")) {
                 if (!field.apply(key).isBlank()) result.put(key,Long.parseLong(field.apply(key)));
             }
@@ -235,6 +281,26 @@ final class FileImport {
             return result.put("_error","INVALID_NUMERIC_COLUMN");
         }
         return result;
+    }
+
+    private ObjectNode origins(Row row,ImportInput input,JsonNode item) {
+        var fields=db.json.createObjectNode();
+        if (item.has("_error") || !"upsert".equals(item.path("operation").asText())) return fields;
+        for (String field:FIELDS) {
+            String column=input.mapping.path(field).asText(input.usesTemplate?"":field);
+            String path=FieldProvenance.path(field);
+            if (row.values.getOrDefault(column,"").isBlank() || !FieldProvenance.present(item,path)) continue;
+            if (field.equals("weight_kg")) FieldProvenance.mark(fields,path,"COLUMN",column,"kg",1000L);
+            else FieldProvenance.mark(fields,path,"COLUMN",column);
+            if (field.equals("items_json")) for (String key:FieldProvenance.ITEM_FIELDS) {
+                if (FieldProvenance.anyItemHas(item,key)) FieldProvenance.mark(fields,"/items/*/"+key,"COLUMN",column);
+            }
+        }
+        for (String path:List.of("/address/country_code","/source_status","/delivery_key","/cod/currency")) {
+            if (FieldProvenance.present(item,path) && !fields.has(path)) FieldProvenance.mark(fields,path,"DEFAULT","");
+        }
+        FieldProvenance.defaults(fields,item);
+        return fields;
     }
 
     private String fileFormat(MultipartFile file) {

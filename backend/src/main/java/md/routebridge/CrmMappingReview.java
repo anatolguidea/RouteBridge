@@ -42,24 +42,27 @@ final class CrmMappingReview {
         var baseline=crm.changeConnection(tenant,id,()->baseline(tenant,id));
         var candidate=mapped(baseline.connection,request);
         var ids=reviewIds(request.path("sample_ids"));
-        var schema=profile.schema(candidate);
+        var schema=profile.discoverSchema(candidate);
         profile.validateSchema(candidate,schema);
         profile.validateStageRules(candidate);
         String schemaHash=db.hash(schema),mappingHash=db.hash(candidate.mapping());
         var samples=new ArrayList<Map<String,?>>();
         if (ids.isEmpty()) {
-            for (var row:profile.examples(candidate)) samples.add(review(candidate,row,baseline.zone));
+            for (var row:profile.examples(candidate)) {
+                samples.addAll(reviews(candidate,row,baseline.zone));
+                if (samples.size()>=30) break;
+            }
         } else {
             for (String external:ids) {
                 JsonNode row;
-                try { row=profile.get(candidate,external); }
+                try { row=profile.fetchByIds(candidate,external); }
                 catch (Problem failure) {
                     if (failure.status!=404) throw failure;
                     var missing=db.json.createObjectNode().put("source_record_id",external).put("_error","CRM_OBJECT_NOT_VISIBLE");
                     samples.add(result(external,"","",missing,imports.reviewCrm(missing,baseline.zone),List.of(),false));
                     continue;
                 }
-                samples.add(review(candidate,row,baseline.zone));
+                samples.addAll(reviews(candidate,row,baseline.zone));
             }
         }
         var counts=new TreeMap<String,Integer>();
@@ -87,7 +90,7 @@ final class CrmMappingReview {
         String mappingHash=db.hash(candidate.mapping()),schemaHash=request.path("schema_hash").asText();
         if (!mappingHash.equals(request.path("mapping_hash").asText())) throw Problem.conflict("MAPPING_PREVIEW_REQUIRED");
         requireReview(actor,id,baseline,schemaHash,mappingHash);
-        var schema=profile.schema(candidate);
+        var schema=profile.discoverSchema(candidate);
         profile.validateSchema(candidate,schema);
         if (!schemaHash.equals(db.hash(schema))) throw Problem.conflict("MAPPING_PREVIEW_REQUIRED");
         profile.validateStageRules(candidate);
@@ -99,12 +102,14 @@ final class CrmMappingReview {
                 select id from jobs where tenant_id=? and kind='CRM_SYNC' and state in ('QUEUED','RUNNING')
                   and payload->>'connection'=? limit 1
                 """,tenant,id.toString()).isPresent()) throw Problem.conflict("CRM_SYNC_RUNNING");
+            if (CrmProfile.saleShipments(current.connection)!=CrmProfile.saleShipments(candidate) && crm.hasDelivery(tenant,id))
+                throw Problem.conflict("BITRIX_SALE_SHIPMENT_MODE_LOCKED");
             int next=current.version()+1;
             db.run("""
                 insert into mapping_versions(tenant_id,connection_id,version,rules,schema_hash,actor_id)
                 values(?,?,?,cast(? as jsonb),?,?)
                 """,tenant,id,next,db.write(candidate.mapping()),schemaHash,actor.user());
-            db.run("update connections set last_attempt_at=null where tenant_id=? and id=?",tenant,id);
+            db.run("update connections set last_attempt_at=null,crm_delta_through=null,crm_reconciled_at=null,source_schema_hash=?,qualification='unqualified' where tenant_id=? and id=?",schemaHash,tenant,id);
             db.run("delete from crm_mapping_previews where tenant_id=? and connection_id=?",tenant,id);
             db.audit(tenant,actor.user(),"CRM_MAPPING_ACTIVATED",id,Map.of("version",next));
             return Map.of("id",id,"version",next);
@@ -124,9 +129,8 @@ final class CrmMappingReview {
     }
 
     private CrmProfile.Connection mapped(CrmProfile.Connection source,JsonNode request) {
-        var mapping=profile.verifyMapping(request.path("mapping"),source.provider());
-        return new CrmProfile.Connection(source.tenant(),source.id(),source.provider(),source.host(),source.encrypted(),
-            mapping,source.mappingVersion());
+        var mapping=profile.verifyMapping(request.path("mapping"),source.provider(),source.bitrixSource());
+        return source.withMapping(mapping);
     }
 
     private static Set<String> reviewIds(JsonNode input) {
@@ -140,8 +144,14 @@ final class CrmMappingReview {
         return result;
     }
 
+    private List<Map<String,?>> reviews(CrmProfile.Connection candidate,JsonNode example,ZoneId zone) {
+        return profile.prepareSamples(candidate,example).stream().<Map<String,?>>map(row->review(candidate,row,zone)).toList();
+    }
+
     private Map<String,?> review(CrmProfile.Connection candidate,JsonNode row,ZoneId zone) {
-        JsonNode item=profile.sample(candidate,row,false,zone);
+        JsonNode item=profile.sample(candidate,row,candidate.mapping().path("read_products").asBoolean()||
+            candidate.mapping().path("use_company").asBoolean()||candidate.mapping().path("use_contact_name").asBoolean(),zone);
+        ((com.fasterxml.jackson.databind.node.ObjectNode)item).remove(FieldProvenance.INTERNAL);
         var validation=imports.reviewCrm(item,zone);
         boolean bitrix=CrmProfile.bitrix(candidate);
         String pipeline=row.path(bitrix?"categoryId":"pipeline_id").asText("");
@@ -155,10 +165,11 @@ final class CrmMappingReview {
                 String key=field.getKey(),source=field.getValue().asText();
                 fields.add(Map.of("key",key,"source_field",source,
                     "source_value",boundedValue(profile.rawField(candidate,row,source)),
-                    "normalized_value",boundedValue(item.at(normalizedPath(key))),"transform",transformation(key)));
+                    "normalized_value",boundedValue(item.at(normalizedPath(key))),"transform",transformation(key),
+                    "source_unit",candidate.mapping().path("units").path(key).asText("")));
             });
         }
-        return result(item.path("source_record_id").asText(),pipeline,status,item,validation,fields,deferredPhone);
+        return result(item.path("source_record_id").asText(),pipeline,item.path("source_status").asText(status),item,validation,fields,deferredPhone);
     }
 
     private Map<String,?> result(String id,String pipeline,String status,JsonNode normalized,Imports.CrmReview review,
@@ -175,6 +186,7 @@ final class CrmMappingReview {
             case "locality","street","house_number" -> "/address/"+key;
             case "window_start" -> "/window/start";
             case "window_end" -> "/window/end";
+            case "recipient_company" -> "/recipient/company";
             case "cod_minor" -> "/cod/amount_minor";
             default -> "/"+key;
         };
