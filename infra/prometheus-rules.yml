@@ -2,7 +2,11 @@ groups:
   - name: routebridge
     rules:
       - alert: RouteBridgeMonitoringUnavailable
-        expr: up{job="routebridge"} == 0 or routebridge_ops_snapshot_age_seconds{job="routebridge"} > 90
+        expr: |
+          absent(up{job="routebridge"})
+          or up{job="routebridge"} == 0
+          or (up{job="routebridge"} == 1 unless on (job, instance) routebridge_ops_snapshot_age_seconds{job="routebridge"})
+          or routebridge_ops_snapshot_age_seconds{job="routebridge"} > 90
         for: 2m
         labels:
           severity: critical
@@ -15,6 +19,13 @@ groups:
           severity: warning
         annotations:
           summary: Verifică lucrătorul și jurnalul joburilor pentru tipul {{ $labels.kind }}.
+      - alert: RouteBridgeOptimizerUnreachable
+        expr: routebridge_optimizer_reachable{job="routebridge"} == 0 and on (job, instance) up{job="routebridge"} == 1
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: Verifică solverul și accesul la rețeaua lui internă din replica API.
       - alert: RouteBridgeCrmDataStale
         expr: routebridge_crm_sources{job="routebridge",state=~"STALE|REAUTH_REQUIRED|PERMISSION_LOST|SUBSCRIPTION_EXPIRED"} > 0
         for: 3m
@@ -36,3 +47,46 @@ groups:
           severity: warning
         annotations:
           summary: Verifică scrierile CRM restante în jurnal înainte de reluare.
+      - alert: RouteBridgeSourceProjectionDelayed
+        expr: max without (instance) (routebridge_source_projections_oldest_pending_seconds{job="routebridge"}) > 3600
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Verifică în jurnalul consumatorului 1C sau HTTP/JSON prima revizie neconfirmată a comenzii.
+      - alert: RouteBridgeProofStorageMismatch
+        expr: |
+          max without (instance) (routebridge_proofs_unavailable{job="routebridge"}) > 0
+          or max without (instance) (routebridge_proofs_reconciliation_errors{job="routebridge"}) > 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: Verifică jurnalul reconcilierii și integritatea volumului privat de dovezi.
+  - name: routebridge-backup
+    rules:
+      - alert: RouteBridgeBackupMonitoringUnavailable
+        expr: |
+          absent(up{job="routebridge-backup"})
+          or up{job="routebridge-backup"} == 0
+          or (up{job="routebridge-backup"} == 1 unless on (job, instance) routebridge_backup_capture_timestamp_seconds{job="routebridge-backup"})
+          or routebridge_backup_capture_timestamp_seconds{job="routebridge-backup"} > time() + 60
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: Verifică exporterul privat, jurnalul verificării arhivei și ora serverului de backup.
+      - alert: RouteBridgeBackupStale
+        expr: time() - routebridge_backup_capture_timestamp_seconds{job="routebridge-backup"} > 93600
+        labels:
+          severity: critical
+        annotations:
+          summary: Ultima copie semnată verificată are peste 26 de ore.
+      - alert: RouteBridgeWalCheckpointStale
+        expr: |
+          time() - routebridge_backup_wal_checkpoint_timestamp_seconds{job="routebridge-backup",wal_required="true"} > 900
+          or (up{job="routebridge-backup",wal_required="true"} == 1 unless on (job, instance) routebridge_backup_wal_checkpoint_timestamp_seconds{job="routebridge-backup",wal_required="true"})
+        labels:
+          severity: critical
+        annotations:
+          summary: Verifică ultimul punct semnat și disponibilitatea segmentului WAL în arhivă.

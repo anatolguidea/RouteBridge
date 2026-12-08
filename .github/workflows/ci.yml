@@ -7,15 +7,16 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
-      - uses: actions/setup-java@v4
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
           distribution: temurin
           java-version: '21'
           cache: maven
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.13'
       - name: Scan source and Git history for secrets
@@ -44,31 +45,68 @@ jobs:
       RB_MONITORING_TOKEN: ci-private-metrics-fixture-routebridge
       RB_PLANNING_REQUESTS_PER_10_MINUTES: 200
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
           distribution: temurin
           java-version: '21'
           cache: maven
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24.23.0'
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.13'
-      - name: Verify Java and CRM recovery on PostgreSQL
+      - name: Verify Java and CRM integration on PostgreSQL
         run: mvn -B -ntp -f backend/pom.xml verify
         env:
           RB_CRM_INTEGRATION_DB: jdbc:postgresql://127.0.0.1:${{ job.services.postgres.ports['5432'] }}/routebridge_crm_test
           RB_DB_USER: routebridge_crm_test
           RB_DB_PASSWORD: routebridge-crm-test
+      - name: Verify pending CRM write recovery from signed backup
+        timeout-minutes: 4
+        env:
+          RB_CRM_BACKUP_PG_CONTAINER: ${{ job.services.postgres.id }}
+          RB_DB_USER: routebridge_crm_test
+          RB_DB_PASSWORD: routebridge-crm-test
+        run: bash tests/verify-crm-outbox-recovery.sh "${{ job.services.postgres.ports['5432'] }}"
       - run: npm ci --no-audit --no-fund && npm run build
         working-directory: web
-      - run: pip install -r optimizer/requirements.txt && python -m unittest discover -s optimizer -p 'test_*.py'
+      - run: |
+          pip install --require-hashes --only-binary=:all: -r optimizer/requirements.txt
+          python -m unittest discover -s optimizer -p 'test_*.py'
       - run: pip install -r tests/requirements.txt && python contracts/check.py
       - run: node --test extension/contract.test.mjs
+      - name: Rehearse point-in-time recovery with a signed WAL checkpoint
+        timeout-minutes: 4
+        run: python tests/verify_pitr_recovery.py --pg-bin /usr/lib/postgresql/16/bin
+      - name: Verify Prometheus rules and backup alert delivery
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          tool_dir=$(mktemp -d "$RUNNER_TEMP/routebridge-observability.XXXXXX")
+          trap 'rm -rf -- "$tool_dir"' EXIT
+          download_release() {
+            local project=$1 version=$2 digest=$3 executable
+            local directory="$project-$version.linux-amd64"
+            shift 3
+            local archive="$tool_dir/$directory.tar.gz"
+            curl --silent --show-error --fail --location --retry 3 --max-time 90 \
+              "https://github.com/prometheus/$project/releases/download/v$version/$directory.tar.gz" -o "$archive"
+            printf '%s  %s\n' "$digest" "$archive" | sha256sum --check --status
+            for executable in "$@"; do
+              tar -xzf "$archive" -C "$tool_dir" --strip-components=1 "$directory/$executable"
+            done
+          }
+          download_release prometheus 3.13.6 19b5624e7a7af7459131b8187264e2bc9a00babc5400b556c73134307985e7af prometheus promtool
+          download_release alertmanager 0.35.1 626bb9ae4486e14044705a6d6a0394f2ad8e3bf40df918f18f15b3d3775aa069 alertmanager
+          download_release node_exporter 1.13.1 5c00c5234f1ee45900b25539a5a0ab82146a098c15c16a4ec3bc855b597a6477 node_exporter
+          "$tool_dir/promtool" test rules tests/prometheus-rules.test.yml
+          RB_BACKUP_ALERT_TOOLS_DIR="$tool_dir" python -m unittest discover -s tests -p test_backup_alerting.py -v
       - name: Validate the release Compose model
         env:
           RB_API_IMAGE: example.invalid/routebridge-api:ci-fixture
@@ -80,6 +118,7 @@ jobs:
           RB_MIGRATION_USER: ci_migrator
           RB_MIGRATION_PASSWORD: ci-migration-fixture
           RB_OPTIMIZER_TOKEN: ci-optimizer-fixture
+          RB_MONITORING_TOKEN: ci-monitoring-fixture
           RB_CREDENTIAL_KEY: ci-validation-placeholder
           RB_MFA_KEY: ci-validation-placeholder
           RB_OSRM_URL: http://osrm.example.invalid:5000
@@ -89,6 +128,25 @@ jobs:
           RB_INGRESS_PROXY_IP: 192.0.2.10
         run: docker compose -f compose.release.yml config --quiet
       - run: cp .env.example .env && docker compose config --quiet && docker compose up -d --build --wait
+      - name: Verify native optimizer plan and HTTP behavior
+        run: |
+          set -euo pipefail
+          worker=$(mktemp "$RUNNER_TEMP/routebridge-optimizer.XXXXXX")
+          cat > "$worker" <<'EOF'
+          #!/bin/sh
+          exec docker compose exec -T optimizer /app/routebridge-optimize
+          EOF
+          chmod 700 "$worker"
+          python optimizer/native/verify.py "$worker" --benchmarks
+          optimizer=$(docker compose ps -q optimizer)
+          RB_OPTIMIZER_TEST_TOKEN=$(docker compose exec -T optimizer printenv RB_OPTIMIZER_TOKEN)
+          export RB_OPTIMIZER_TEST_TOKEN
+          python_image=python:3.13-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+          docker run --rm --read-only --network "container:$optimizer" --cap-drop ALL \
+            --security-opt no-new-privileges -e RB_OPTIMIZER_TEST_TOKEN \
+            -v "$PWD/optimizer:/suite:ro" \
+            "$python_image" python -B /suite/native/verify_http.py
+          bash optimizer/native/verify-timeout.sh "$optimizer" "$python_image"
       - run: curl --silent --show-error --fail --retry 25 --retry-delay 2 --retry-all-errors http://127.0.0.1:4173/actuator/health
       - run: |
           for attempt in {1..20}; do
@@ -115,18 +173,70 @@ jobs:
           RB_TEST_FRESHNESS_FIXTURES: '1'
           RB_SECOND_OWNER: ops-integration@qa.routebridge.local
           RB_SECOND_PASSWORD: Integration-RouteBridge-Only-2026
-      - name: Verify offline evidence and cash in WebKit
+      - name: Verify the installed Manifest V3 extension in Chrome
         timeout-minutes: 7
+        env:
+          RB_TEST_BASE: http://127.0.0.1:4173
+          RB_SECOND_OWNER: ${{ env.RB_BOOTSTRAP_EMAIL }}
+          RB_SECOND_PASSWORD: ${{ env.RB_BOOTSTRAP_PASSWORD }}
+          RB_BROWSER_EXECUTABLE: /opt/routebridge-ci/chrome-linux64/chrome
+        run: |
+          archive="$RUNNER_TEMP/routebridge-chrome.zip"
+          curl --fail --location --silent --show-error --retry 3 --max-time 120 --output "$archive" \
+            https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.107/linux64/chrome-linux64.zip
+          printf '%s  %s\n' 6cd5523dce2a8fe69e1578f36602afcee2ddda3d89ca8030abe25d60929353f7 "$archive" | sha256sum --check
+          sudo install -d -m 0755 /opt/routebridge-ci
+          sudo unzip -q "$archive" -d /opt/routebridge-ci
+          if [[ -r /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]] &&
+             [[ $(</proc/sys/kernel/apparmor_restrict_unprivileged_userns) == 1 ]]; then
+            sudo apparmor_parser -r <<'PROFILE'
+          abi <abi/4.0>,
+          include <tunables/global>
+          profile routebridge-ci-chrome /opt/routebridge-ci/chrome-linux64/chrome flags=(unconfined) {
+            userns,
+          }
+          PROFILE
+          fi
+          node tests/extension-browser.mjs
+      - name: Verify the mapped order, offline evidence and cash in Chromium and WebKit
+        timeout-minutes: 7
+        env:
+          RB_TEST_BASE: http://127.0.0.1:4173
+          RB_BROWSER_EXECUTABLE: /opt/routebridge-ci/chrome-linux64/chrome
         run: |
           browser_tools="$RUNNER_TEMP/routebridge-browser"
           npm install --prefix "$browser_tools" --no-save --no-audit --no-fund playwright@1.58.2
+          RB_PLAYWRIGHT_MODULE="$browser_tools/node_modules/playwright/index.mjs" node tests/pwa-offline-browser.mjs chromium
           docker run --rm --init --network host --user pwuser \
-            --env RB_TEST_BASE=http://127.0.0.1:4173 \
+            --env RB_TEST_BASE \
             --env RB_PLAYWRIGHT_MODULE=/tools/node_modules/playwright/index.mjs \
             --mount "type=bind,src=$browser_tools,dst=/tools,readonly" \
             --mount "type=bind,src=$GITHUB_WORKSPACE/tests,dst=/tests,readonly" \
             mcr.microsoft.com/playwright:v1.58.2-noble@sha256:6446946a1d9fd62d9ae501312a2d76a43ee688542b21622056a372959b65d63d \
             node /tests/pwa-offline-browser.mjs webkit
+      - name: Verify restricted roads, detours and publication
+        timeout-minutes: 5
+        env:
+          RB_TEST_BASE: http://127.0.0.1:4173
+          RB_TEST_ROAD_RESTRICTIONS: '1'
+          RB_TEST_MIXED_ROUTING: '1'
+          RB_ROUTING_VERSION: ci-osrm-polygon-v1
+          RB_OSRM_EXCLUDE_CLASSES: motorway
+        run: |
+          api_id=$(docker compose ps -q api)
+          gateway=$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}' "$api_id")
+          test -n "$gateway"
+          python tests/test_road_restrictions.py serve 5214 "$gateway" &
+          fixture_pid=$!
+          trap 'kill "$fixture_pid" 2>/dev/null || true' EXIT
+          export RB_OSRM_URL="http://$gateway:5214"
+          export RB_OSRM_VEHICLE_PROFILES="$(printf '{"truck":{"url":"%s/truck","profile":"truck","version":"ci-osrm-truck-v1","exclude":"low_bridge"}}' "$RB_OSRM_URL")"
+          export RB_SERVICE_AREA_GEOJSON="$(PYTHONPATH=tests python -c 'import json; from test_road_restrictions import SERVICE_AREA; print(json.dumps(SERVICE_AREA))')"
+          export RB_EXCLUDED_GEOJSON="$(PYTHONPATH=tests python -c 'import json; from test_road_restrictions import EXCLUSION; print(json.dumps(EXCLUSION))')"
+          docker compose up -d --no-deps --force-recreate api
+          docker compose restart web
+          curl --silent --show-error --fail --retry 25 --retry-delay 2 --retry-all-errors "$RB_TEST_BASE/actuator/health"
+          python -m unittest discover -s tests -p 'test_road_restrictions.py' -v
       - name: Verify required administrator MFA
         run: |
           export RB_REQUIRE_ADMIN_MFA=true
@@ -146,16 +256,27 @@ jobs:
             test -n "$image"
             printf '%s: %s\n' "$service" "$image"
             images+=(--image "$image")
+            if [ "$service" = optimizer ]; then optimizer_image=$image; fi
           done
-          status=0
-          python infra/security-check.py images "${images[@]}" || status=$?
-          if [ "$status" -eq 1 ]; then
-            echo '::warning::OSV reported advisories in runtime image packages. Review the image scan before release.'
-          else
-            exit "$status"
-          fi
+          python infra/security-check.py images --image-platform linux/amd64 "${images[@]}" \
+            --native-optimizer-image "$optimizer_image"
       - if: failure() && hashFiles('.env') != ''
         run: docker compose logs --tail=100
       - if: always() && hashFiles('.env') != ''
         run: docker compose down
+  release-checks:
+    if: ${{ always() }}
+    needs: [security, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require completed security and build jobs
+        env:
+          SECURITY_RESULT: ${{ needs.security.result }}
+          BUILD_RESULT: ${{ needs.build.result }}
+        run: |
+          if [[ "$SECURITY_RESULT" != success || "$BUILD_RESULT" != success ]]; then
+            echo "Release checks incomplete or unsuccessful (security: $SECURITY_RESULT, build: $BUILD_RESULT)." >&2
+            exit 1
+          fi
 

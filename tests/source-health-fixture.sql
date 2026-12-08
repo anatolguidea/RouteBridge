@@ -4,7 +4,7 @@ WITH examples (subject, label, provider, status, age, remapped, configured) AS (
         ('dispecer@demo.routebridge.local', 'Current', 'BITRIX24', 'READY', 0, false, true),
         ('dispecer@demo.routebridge.local', 'Stale', 'BITRIX24', 'READY', 3000, false, true),
         ('dispecer@demo.routebridge.local', 'Remapped', 'AMOCRM', 'READY', 0, true, true),
-        ('dispecer@demo.routebridge.local', 'First sync', 'AMOCRM', 'CONNECTED', null, false, true),
+        ('dispecer@demo.routebridge.local', 'First sync', 'KOMMO', 'CONNECTED', null, false, true),
         ('dispecer@demo.routebridge.local', 'Degraded', 'AMOCRM', 'DEGRADED', 0, false, true),
         ('dispecer@demo.routebridge.local', 'Reauthorize', 'AMOCRM', 'REAUTH_REQUIRED', 0, false, true),
         ('dispecer@demo.routebridge.local', 'Permission lost', 'BITRIX24', 'PERMISSION_LOST', 0, false, true),
@@ -18,12 +18,14 @@ WITH examples (subject, label, provider, status, age, remapped, configured) AS (
     JOIN users u ON u.email=e.subject
     JOIN memberships m ON m.user_id=u.id AND m.role='OWNER'
 ), added AS (
-    INSERT INTO connections(tenant_id,id,provider,external_account_id,name,status,last_success_at,last_attempt_at)
+    INSERT INTO connections(tenant_id,id,provider,external_account_id,name,status,last_success_at,last_attempt_at,adapter_profile)
     SELECT tenant_id,id,provider,id::text,'QA freshness ' || label,status,
-           now() - age * interval '1 minute',now() + interval '1 day'
+           now() - age * interval '1 minute',now() + interval '1 day',
+           CASE WHEN provider='KOMMO' THEN 'kommo-lead-v4' END
     FROM target
     ON CONFLICT (tenant_id,id) DO UPDATE
-    SET status=excluded.status,last_success_at=excluded.last_success_at,last_attempt_at=excluded.last_attempt_at
+    SET status=excluded.status,last_success_at=excluded.last_success_at,last_attempt_at=excluded.last_attempt_at,
+        provider=excluded.provider,adapter_profile=excluded.adapter_profile
     RETURNING tenant_id,id,last_success_at
 )
 INSERT INTO mapping_versions(tenant_id,connection_id,version,rules,created_at)

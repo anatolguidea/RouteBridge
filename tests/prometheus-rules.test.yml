@@ -1,0 +1,148 @@
+rule_files:
+  - ../infra/prometheus-rules.yml
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'up{job="routebridge",instance="api"}'
+        values: '1+0x20'
+      - series: 'routebridge_jobs_oldest_ready_seconds{job="routebridge",instance="api",kind="IMPORT"}'
+        values: '301+0x20'
+      - series: 'routebridge_proofs_unavailable{job="routebridge",instance="api"}'
+        values: '1+0x20'
+      - series: 'up{job="routebridge-backup",instance="stopped-exporter"}'
+        values: '0+0x20'
+      - series: 'up{job="routebridge-backup",instance="missing-backup"}'
+        values: '1+0x20'
+      - series: 'up{job="routebridge-backup",instance="future-clock"}'
+        values: '1+0x20'
+      - series: 'routebridge_backup_capture_timestamp_seconds{job="routebridge-backup",instance="future-clock"}'
+        values: '10000+0x20'
+      - series: 'up{job="routebridge-backup",instance="stale-wal",wal_required="true"}'
+        values: '1+0x20'
+      - series: 'routebridge_backup_capture_timestamp_seconds{job="routebridge-backup",instance="stale-wal",wal_required="true"}'
+        values: '0+60x20'
+      - series: 'routebridge_backup_wal_checkpoint_timestamp_seconds{job="routebridge-backup",instance="stale-wal",wal_required="true"}'
+        values: '0+0x20'
+      - series: 'up{job="routebridge-backup",instance="missing-wal",wal_required="true"}'
+        values: '1+0x20'
+      - series: 'routebridge_backup_capture_timestamp_seconds{job="routebridge-backup",instance="missing-wal",wal_required="true"}'
+        values: '0+60x20'
+      - series: 'up{job="routebridge-backup",instance="logical-only"}'
+        values: '1+0x20'
+      - series: 'routebridge_backup_capture_timestamp_seconds{job="routebridge-backup",instance="logical-only"}'
+        values: '0+60x20'
+    promql_expr_test:
+      - expr: 'count(ALERTS{alertname="RouteBridgeMonitoringUnavailable",alertstate="firing",instance="api"})'
+        eval_time: 3m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: 'count(ALERTS{alertname="RouteBridgeBackupMonitoringUnavailable",alertstate="firing"})'
+        eval_time: 16m
+        exp_samples:
+          - labels: '{}'
+            value: 3
+      - expr: 'count(ALERTS{alertname="RouteBridgeQueueDelayed",alertstate="firing",kind="IMPORT"})'
+        eval_time: 3m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: 'count(ALERTS{alertname="RouteBridgeProofStorageMismatch",alertstate="firing"})'
+        eval_time: 5m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: 'count(ALERTS{alertname="RouteBridgeWalCheckpointStale",alertstate="firing"})'
+        eval_time: 15m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: 'count(ALERTS{alertname="RouteBridgeWalCheckpointStale",alertstate="firing"})'
+        eval_time: 16m
+        exp_samples:
+          - labels: '{}'
+            value: 2
+  - interval: 1h
+    input_series:
+      - series: 'routebridge_backup_capture_timestamp_seconds{job="routebridge-backup",instance="old-archive"}'
+        values: '0+0x27'
+    alert_rule_test:
+      - eval_time: 26h
+        alertname: RouteBridgeBackupStale
+      - eval_time: 26h1m
+        alertname: RouteBridgeBackupStale
+        exp_alerts:
+          - exp_labels:
+              instance: old-archive
+              job: routebridge-backup
+              severity: critical
+            exp_annotations:
+              summary: Ultima copie semnată verificată are peste 26 de ore.
+  - interval: 1m
+    input_series:
+      - series: 'routebridge_proofs_unavailable{job="routebridge",instance="replica-a"}'
+        values: '1 1 1 1 0 0 0 0'
+      - series: 'routebridge_proofs_unavailable{job="routebridge",instance="replica-b"}'
+        values: '0 0 0 1 1 1 1 0'
+      - series: 'routebridge_proofs_reconciliation_errors{job="routebridge",instance="replica-b"}'
+        values: '0 0 0 0 1 1 0 0'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: RouteBridgeProofStorageMismatch
+      - eval_time: 5m
+        alertname: RouteBridgeProofStorageMismatch
+        exp_alerts:
+          - exp_labels:
+              job: routebridge
+              severity: critical
+            exp_annotations:
+              summary: Verifică jurnalul reconcilierii și integritatea volumului privat de dovezi.
+      - eval_time: 7m
+        alertname: RouteBridgeProofStorageMismatch
+  - interval: 1m
+    input_series:
+      - series: 'routebridge_source_projections_oldest_pending_seconds{job="routebridge",instance="replica-a"}'
+        values: '3599 3600 3601+1x5 0+0x2'
+      - series: 'routebridge_source_projections_oldest_pending_seconds{job="routebridge",instance="replica-b"}'
+        values: '3599 3600 3601+1x5 0+0x2'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: RouteBridgeSourceProjectionDelayed
+      - eval_time: 7m
+        alertname: RouteBridgeSourceProjectionDelayed
+        exp_alerts:
+          - exp_labels:
+              job: routebridge
+              severity: warning
+            exp_annotations:
+              summary: Verifică în jurnalul consumatorului 1C sau HTTP/JSON prima revizie neconfirmată a comenzii.
+      - eval_time: 8m
+        alertname: RouteBridgeSourceProjectionDelayed
+  - interval: 1m
+    input_series:
+      - series: 'up{job="routebridge",instance="replica-a"}'
+        values: '1+0x7'
+      - series: 'routebridge_optimizer_reachable{job="routebridge",instance="replica-a"}'
+        values: '1 0 1 0 0 0 1 1'
+      - series: 'up{job="routebridge",instance="replica-b"}'
+        values: '0+0x7'
+      - series: 'routebridge_optimizer_reachable{job="routebridge",instance="replica-b"}'
+        values: '0+0x7'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: RouteBridgeOptimizerUnreachable
+      - eval_time: 4m
+        alertname: RouteBridgeOptimizerUnreachable
+      - eval_time: 5m
+        alertname: RouteBridgeOptimizerUnreachable
+        exp_alerts:
+          - exp_labels:
+              instance: replica-a
+              job: routebridge
+              severity: warning
+            exp_annotations:
+              summary: Verifică solverul și accesul la rețeaua lui internă din replica API.
+      - eval_time: 6m
+        alertname: RouteBridgeOptimizerUnreachable

@@ -50,9 +50,18 @@ class Client:
         )
         self.csrf = None
         if email:
-            self.call("/v1/session/login", "POST", urllib.parse.urlencode({
-                "username": email, "password": password,
-            }).encode(), headers={"Content-Type": "application/x-www-form-urlencoded"}, expected=204)
+            for retry in range(2):
+                response_headers = {}
+                response = self.call("/v1/session/login", "POST", urllib.parse.urlencode({
+                    "username": email, "password": password,
+                }).encode(), headers={"Content-Type": "application/x-www-form-urlencoded"},
+                    expected={204, 429}, response_headers=response_headers)
+                if response is None:
+                    break
+                if retry or response.get("code") != "RATE_LIMITED":
+                    raise AssertionError("Login rate limit persisted", response)
+                delay = response_headers.get("retry-after", "60")
+                time.sleep(min(60, max(1, int(delay))) if delay.isdecimal() else 60)
             self.csrf = None
 
     def complete_mfa(self):
@@ -193,14 +202,46 @@ class Pilot(unittest.TestCase):
         self.assertEqual((available['stop_count'], available['shift_count']), (2,1))
         self.driver.call(inputs_path, expected=403)
         def calculate():
-            return self.owner.job(self.owner.call("/v1/planning-jobs", "POST", body, key=unique(), expected=202))
+            latest = self.owner.call(inputs_path)
+            return self.owner.job(self.owner.call("/v1/planning-jobs", "POST",
+                {**body, 'inputs_token': latest['inputs_token']}, key=unique(), expected=202))
 
-        stale = calculate()
+        observed = {**body, 'inputs_token': available['inputs_token']}
+        start_key = unique()
+        accepted = self.owner.call('/v1/planning-jobs', 'POST', observed, key=start_key, expected=202)
+        stale = self.owner.job(accepted)
+        self.assertEqual(self.owner.call(inputs_path)['inputs_token'], available['inputs_token'])
         self.submit(row('it-B-'+self.run_id,self.day,revision=2,
                         address={'raw_text':'Updated synthetic test address','country_code':'MD'}))
         sample = next(item for item in self.daily() if item["external_id"] == "it-B-" + self.run_id)
         self.owner.call("/v1/deliveries/" + sample["id"] + "/address-confirmations", "POST",
                         {"lat": 47.038, "lon": 28.8247}, headers={"If-Match": str(sample["version"])})
+        latest = self.owner.call(inputs_path)
+        self.assertNotEqual(latest['inputs_token'], available['inputs_token'])
+        self.assertEqual((latest['stop_count'], latest['shift_count']), (2, 1))
+        self.assertEqual(self.owner.call('/v1/planning-jobs', 'POST', observed, key=start_key, expected=202), accepted)
+        rejected_key = unique()
+        rejected = self.owner.call('/v1/planning-jobs', 'POST', observed, key=rejected_key, expected=409)
+        self.assertEqual(rejected['code'], 'PLANNING_INPUTS_CHANGED')
+        manual = {'date': self.day, 'depot_id': body['depot_id'], 'inputs_token': available['inputs_token'],
+                  'manual_routes': [{'vehicle': available['shifts'][0]['id'],
+                                     'stop_ids': [stop['id'] for stop in available['stops']]}]}
+        rejected = self.owner.call('/v1/planning-jobs', 'POST', manual, key=rejected_key, expected=409)
+        self.assertEqual(rejected['code'], 'PLANNING_INPUTS_CHANGED')
+        rejected = self.owner.call('/v1/planning-jobs', 'POST', {**observed, 'inputs_token': 'x'},
+                                   key=rejected_key, expected=400)
+        self.assertEqual(rejected['code'], 'INVALID_INPUTS_TOKEN')
+        jobs = self.owner.call('/v1/planning-jobs?date=' + self.day)['items']
+        self.assertEqual([item['id'] for item in jobs], [stale['id']])
+        stale_route = stale['result']['routes'][0]
+        stale_edit = self.owner.call('/v1/plans/' + stale['id'] + '/draft', 'PUT', {'routes': [{
+            'vehicle': stale_route['vehicle'], 'stop_ids': [visit['id'] for visit in stale_route['stops']],
+        }]}, headers={'If-Match': str(stale['draft_revision'])}, expected=409)
+        self.assertEqual(stale_edit['code'], 'PLAN_STALE')
+        self.assertEqual(stale_edit['details']['changed_deliveries'], [sample['id']])
+        current = self.owner.call('/v1/planning-jobs/' + stale['id'])
+        self.assertEqual(current['draft_revision'], stale['draft_revision'])
+        self.assertEqual(current['result'], stale['result'])
         denied = self.owner.call("/v1/plans/" + stale["id"] + "/publish", "POST", {}, key=unique(), expected=409)
         self.assertEqual(denied["code"], "PLAN_STALE")
         self.assertEqual(stale['snapshot']['review']['stops'][sample['id']]['raw_text'],'Synthetic test address')
@@ -221,6 +262,12 @@ class Pilot(unittest.TestCase):
         }]}, headers={"If-Match": str(first["draft_revision"])})
         self.assertEqual(draft["draft_revision"], first["draft_revision"] + 1)
         self.assertEqual(draft['snapshot']['review'], display)
+        conflict = self.owner.call('/v1/plans/' + first['id'] + '/draft', 'PUT', {'routes': [{
+            'vehicle': proposed['vehicle'], 'stop_ids': [visit['id'] for visit in reversed(proposed['stops'])],
+        }]}, headers={'If-Match': str(first['draft_revision'])}, expected=412)
+        self.assertEqual(conflict['code'], 'VERSION_MISMATCH')
+        self.assertEqual(conflict['details']['current_version'], draft['draft_revision'])
+        self.assertEqual(self.owner.call('/v1/planning-jobs/' + first['id'])['result'], draft['result'])
         compared = self.owner.call("/v1/reports/plan-comparison?baseline=" + second["id"] + "&proposal=" + first["id"])
         self.assertEqual(compared["baseline"]["stops"], compared["proposal"]["stops"])
         self.owner.call("/v1/reports/plan-comparison?baseline=" + stale["id"] + "&proposal=" + first["id"], expected=409)
@@ -338,6 +385,21 @@ class Pilot(unittest.TestCase):
         self.assertIn('no-store', {directive.strip() for directive in headers['cache-control'].split(',')})
         self.assertTrue(headers['content-disposition'].startswith('attachment; filename=signature-'))
         self.other_driver.call(upload, expected=404)
+        if os.environ.get('RB_TEST_PROOF_DIR'):
+            tenant = self.owner.call('/v1/session')['tenant_id']
+            signature_file = Path(os.environ['RB_TEST_PROOF_DIR']) / tenant / proof['proof_id']
+            self.assertEqual(signature_file.read_bytes(), marked)
+            parked = signature_file.with_name('qa-' + object_id())
+            signature_file.rename(parked)
+            try:
+                self.owner.call(upload, expected=503)
+                self.driver.call(upload, 'PUT', marked, headers=media, expected=204)
+                self.assertEqual(self.owner.call(upload, raw=True), marked)
+            finally:
+                if signature_file.is_file() and signature_file.read_bytes() == marked:
+                    parked.unlink()
+                else:
+                    parked.replace(signature_file)
 
         remaining = next(item for item in route["stops"] if item["id"] != stop["id"])
         self.submit({"source_record_id": "it-B-" + self.run_id, "delivery_key": "main", "source_revision": 3,
@@ -540,7 +602,7 @@ class Pilot(unittest.TestCase):
         self.driver.call("/v1/source-freshness", expected=403)
         result = self.owner.call("/v1/source-freshness")
         self.assertGreaterEqual(result["stale_after_minutes"], 1)
-        self.assertTrue(all(item["provider"] in {"BITRIX24", "AMOCRM"} for item in result["items"]))
+        self.assertTrue(all(item["provider"] in {"BITRIX24", "AMOCRM", "KOMMO"} for item in result["items"]))
         if not os.environ.get("RB_TEST_FRESHNESS_FIXTURES"):
             return
 
@@ -555,6 +617,7 @@ class Pilot(unittest.TestCase):
         for item in sources:
             self.assertEqual(set(item), {"id", "name", "provider", "last_success_at", "state"})
             if item["name"].endswith("First sync"):
+                self.assertEqual(item["provider"], "KOMMO")
                 self.assertIsNone(item["last_success_at"])
             else:
                 self.assertIsNotNone(dt.datetime.fromisoformat(item["last_success_at"]).tzinfo)
